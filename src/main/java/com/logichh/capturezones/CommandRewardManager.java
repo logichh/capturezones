@@ -31,7 +31,7 @@ public final class CommandRewardManager {
         HOURLY_CONTROL("hourly-control"),
         DAILY_CONTROL("daily-control"),
         KOTH_WIN("koth-win"),
-        CONQUEST_WIN("conquest-win");
+        CONQUEST_WIN("conquest-win"), TERRITORY_WIN("territory-win");
 
         private final String configKey;
 
@@ -104,10 +104,18 @@ public final class CommandRewardManager {
     }
 
     public int executeConquestWin(String profile, CaptureOwner winner) {
+        return executeGroupWin(profile, winner, Trigger.CONQUEST_WIN, "conquest.profiles." + profile + ".winner-command-rewards");
+    }
+
+    int executeTerritoryWin(String group, CaptureOwner winner) {
+        return executeGroupWin("territory:" + group, winner, Trigger.TERRITORY_WIN,
+            TerritoryManager.ROOT + group + ".rewards.command-rewards");
+    }
+
+    private int executeGroupWin(String profile, CaptureOwner winner, Trigger trigger, String base) {
         if (profile == null || profile.trim().isEmpty() || winner == null) {
             return 0;
         }
-        String base = "conquest.profiles." + profile.trim() + ".winner-command-rewards";
         FileConfiguration config = plugin.getConfig();
         if (!config.getBoolean(base + ".enabled", false)) {
             return 0;
@@ -128,7 +136,7 @@ public final class CommandRewardManager {
         settings.commands = config.getList(base + ".commands", Collections.emptyList());
 
         Context context = new Context(
-            Trigger.CONQUEST_WIN,
+            trigger,
             null,
             winner,
             null,

@@ -3,7 +3,7 @@
 # Author: Logichh (Milin)
 # Discord: @milin001
 # Discord support server: https://discord.gg/t96nrf7Nav
-# Version: 1.2.0
+# Version: ${project.version}
 # ==============================================
 # 
 # This configuration file contains GLOBAL plugin settings.
@@ -21,6 +21,8 @@ settings:
   # Whether to show capture-related chat messages globally
   show-chat-messages: true
   
+  allow-creative: false
+  allow-spectators: false
   # Minimum number of players online to allow capturing (server-wide)
   min-online-players: 1
 
@@ -122,8 +124,26 @@ koth:
     hold-radius-blocks: 5.0
     # If true, progress is reset when nobody is in range
     reset-progress-when-empty: false
-    # PAUSE = keep progress while contested, RESET = wipe progress on contest
+    # PAUSE, RESET, CONTINUE (present holder only), DECAY
+    decay-seconds: 1
+    empty-decay-seconds: 0
+    team-mode: false
+    team-rewards: SPLIT # SPLIT, EACH, HOLDER
+    allow-creative: false
+    allow-spectators: false
+    max-duration: "0s"
+    empty-timeout: "0s"
+    min-participants: 1
+    show-outline: true
     contested-behavior: "PAUSE"
+
+  recurring:
+    enabled: false
+    interval: "1h"
+    downtime: "10m"
+    randomize-zones: true
+    prevent-immediate-repeat: true
+    countdown-seconds: 30
 
   # KOTH winner rewards
   rewards:
@@ -531,3 +551,11 @@ blocked-commands: []
 # ══════════════════════════════════════════════
 # END OF CONFIGURATION FILE
 
+
+territories:
+  enabled: false
+  groups: {}
+
+rollback:
+  tick-budget-ms: 2
+  max-snapshot-blocks: 2000000

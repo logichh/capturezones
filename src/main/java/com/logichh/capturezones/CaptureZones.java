@@ -35,7 +35,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
@@ -91,7 +90,10 @@ extends JavaPlugin {
     private Map<String, BukkitTask> captureTasks = Collections.synchronizedMap(new HashMap<>());
     private Map<String, String> pointTypes = Collections.synchronizedMap(new HashMap<>());
     private Map<UUID, Boolean> warnedPlayers = Collections.synchronizedMap(new HashMap<>());
-    private Map<Location, BlockData> originalBlocks = Collections.synchronizedMap(new HashMap<>());
+    RollbackManager rollback;
+    TerritoryManager territories;
+    BattleCommands battles;
+    final StateWriter stateWriter = new StateWriter();
     private Map<UUID, Long> firstJoinTimes = Collections.synchronizedMap(new HashMap<>());
     public Map<UUID, Boolean> hiddenBossBars = Collections.synchronizedMap(new HashMap<>());
     public Map<String, BukkitTask> boundaryTasks = Collections.synchronizedMap(new HashMap<>());
@@ -136,8 +138,6 @@ extends JavaPlugin {
     private static final String CANCEL_REASON_MOVED_TOO_FAR = "Player moved too far from capture zone";
     private static final String CANCEL_REASON_MOVED_TOO_FAR_PREFIX = "Player ";
     private static final String CANCEL_REASON_MOVED_TOO_FAR_SUFFIX = " moved too far from capture zone";
-    private static final Material PREPARATION_BEAM_GLASS = Material.YELLOW_STAINED_GLASS;
-    private static final Material CAPTURE_BEAM_GLASS = Material.RED_STAINED_GLASS;
     private final Map<String, Long> lastWeeklyResetEpochDays = new HashMap<>();
     private BukkitTask sessionTimeoutTask;
     private BukkitTask autoSaveTask;
@@ -180,7 +180,7 @@ extends JavaPlugin {
     private CaptureZonesApi apiService;
 
     private enum ContestedProgressPolicy {
-        PAUSE,
+        PAUSE, CONTINUE,
         DECAY,
         ROLLBACK;
 
@@ -426,10 +426,10 @@ extends JavaPlugin {
 
         this.config = getConfig();
 
-        createDefaultConfig();
-
         this.dataMigrationManager = new DataMigrationManager(this);
         this.dataMigrationManager.migrateCoreFiles(this.capturePointsFile);
+        this.config = getConfig();
+        createDefaultConfig();
 
         if (!initializeOwnerPlatform()) {
             getServer().getPluginManager().disablePlugin(this);
@@ -455,8 +455,23 @@ extends JavaPlugin {
         invalidateCapturePointSpatialIndex();
         commandRewardManager = new CommandRewardManager(this);
 
+        rollback = new RollbackManager(this);
+        territories = new TerritoryManager(this);
+        battles = new BattleCommands(this);
+        getServer().getPluginManager().registerEvents(rollback, this);
         setupKothManager();
         setupConquestManager();
+        rollback.recover();
+        rollback.reconcile();
+        territories.reload();
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            territories.tick();
+            for (CaptureSession s : activeSessions.values()) {
+                Location loc = s.getPoint().getLocation();
+                if (loc != null && loc.getWorld() != null) loc.getWorld().spawnParticle(org.bukkit.Particle.END_ROD,
+                    loc.clone().add(0, 3, 0), 24, 0.15, 2.5, 0.15, 0.01);
+            }
+        }, 20L, 20L);
         setupMapProviders();
         setupHolograms();
         setupPlaceholderApiExpansion();
@@ -1090,12 +1105,7 @@ extends JavaPlugin {
             this.reinforcementListener.clearReinforcements(normalizedPointId);
         }
 
-        if (point != null) {
-            this.removeBeacon(point);
-            if (clearCapturingOwner) {
-                point.setCapturingOwner(null);
-            }
-        }
+        if (point != null && clearCapturingOwner) point.setCapturingOwner(null);
 
         if (removeBossBar) {
             this.removeCaptureBossBar(normalizedPointId);
@@ -1103,6 +1113,7 @@ extends JavaPlugin {
 
         this.captureProgressSoundBuckets.remove(normalizedPointId);
         cancelTask(this.captureTasks.remove(normalizedPointId));
+        if (rollback != null) rollback.end(normalizedPointId, clearCapturingOwner ? "capture-cancelled" : "capture-complete");
         return removeActiveSession(normalizedPointId);
     }
 
@@ -1753,6 +1764,9 @@ extends JavaPlugin {
         cleanupPlaceholderApiExpansion();
         cleanupKothManager();
         cleanupConquestManager();
+        if (rollback != null) rollback.close();
+        if (territories != null) territories.close();
+        stateWriter.close();
         cleanupPotionRewardManager();
         if (this.commandRewardManager != null) {
             this.commandRewardManager.shutdown();
@@ -1802,7 +1816,6 @@ extends JavaPlugin {
         this.activeSessions.clear();
         this.pointTypes.clear();
         this.warnedPlayers.clear();
-        this.originalBlocks.clear();
         this.firstJoinTimes.clear();
         this.hiddenBossBars.clear();
         this.boundaryPointsByPlayer.clear();
@@ -2263,8 +2276,8 @@ extends JavaPlugin {
         int opposingPlayers = 0;
         Set<String> opposingOwnerKeys = new HashSet<>();
 
-        for (Player online : center.getWorld().getPlayers()) {
-            if (online == null || !online.isOnline() || online.isDead()) {
+        for (Player online : nearby(point)) {
+            if (!eligible(online, false)) {
                 continue;
             }
             if (!isWithinZone(point, online.getLocation())) {
@@ -2299,8 +2312,8 @@ extends JavaPlugin {
             return false;
         }
 
-        for (Player online : center.getWorld().getPlayers()) {
-            if (online == null || !online.isOnline() || online.isDead()) {
+        for (Player online : nearby(point)) {
+            if (!eligible(online, false)) {
                 continue;
             }
             if (!isWithinZone(point, online.getLocation())) {
@@ -2935,6 +2948,9 @@ extends JavaPlugin {
             bossBar.setColor(resolveCaptureBossbarColor(pointId, session));
         }
 
+        if (zoneConfigManager.getBoolean(pointId, "bossbar.show-counts", false))
+            title += Messages.get("bossbar.counts", Map.of("attackers", String.valueOf(contestedState.capturingPlayers),
+                "defenders", String.valueOf(contestedState.opposingPlayers)));
         bossBar.setTitle(title);
         bossBar.setProgress(Math.max(0.0, (double)timeLeft / Math.max(1, session.getInitialCaptureTime())));
     }
@@ -4289,6 +4305,7 @@ extends JavaPlugin {
             this.dataMigrationManager = new DataMigrationManager(this);
         }
         this.dataMigrationManager.migrateCoreFiles(this.capturePointsFile);
+        this.config = getConfig();
         if (!initializeOwnerPlatform()) {
             getLogger().severe("Reload aborted due to invalid Towny/owner configuration.");
             return;
@@ -4319,6 +4336,8 @@ extends JavaPlugin {
         cleanupMapProviders();
         setupKothManager();
         setupConquestManager();
+        rollback.reconcile();
+        territories.reload();
         setupMapProviders();
         setupHolograms();
         setupPlaceholderApiExpansion();
@@ -4782,86 +4801,50 @@ extends JavaPlugin {
         }
     }
 
-    private void createBeacon(Location location) {
-        World world = location.getWorld();
-        if (world == null) return;
-        
-        Location glassLoc = location.clone();
-        glassLoc.setY((double)world.getHighestBlockYAt(glassLoc));
-        Location beaconLoc = glassLoc.clone().subtract(0.0, 1.0, 0.0);
-        
-        for (int x = -1; x <= 1; ++x) {
-            for (int z = -1; z <= 1; ++z) {
-                Location ironLoc = beaconLoc.clone().add((double)x, -1.0, (double)z);
-                storeOriginalBlock(ironLoc);
-            }
-        }
-        
-        storeOriginalBlock(beaconLoc);
-        storeOriginalBlock(glassLoc);
-        
-        for (int x = -1; x <= 1; ++x) {
-            for (int z = -1; z <= 1; ++z) {
-                Location ironLoc = beaconLoc.clone().add((double)x, -1.0, (double)z);
-                Block ironBlock = ironLoc.getBlock();
-                ironBlock.setType(Material.IRON_BLOCK);
-            }
-        }
-        
-        Block beaconBlock = beaconLoc.getBlock();
-        beaconBlock.setType(Material.BEACON);
-        
-        Block glassBlock = glassLoc.getBlock();
-        glassBlock.setType(PREPARATION_BEAM_GLASS);
+    int participants(CapturePoint point, boolean attackers) {
+        CaptureSession session = getActiveSession(point.getId());
+        if (session == null) return 0;
+        ContestedState state = evaluateContestedState(point, session.getOwner());
+        return attackers ? state.capturingPlayers : state.opposingPlayers;
     }
 
-    private void setBeaconBeamGlass(CapturePoint point, Material glassMaterial) {
-        if (point == null || glassMaterial == null) {
-            return;
-        }
+    boolean conquestActive(String id) {
+        return conquestManager != null && conquestManager.isActive() && conquestManager.isZoneManaged(id);
+    }
 
+    boolean leaveDecay(String id) {
+        return zoneConfigManager.getBoolean(id, "capture-conditions.leave-decay.enabled", false);
+    }
+
+    boolean eligible(Player player, boolean koth) {
+        if (player == null || !player.isOnline() || player.isDead()) return false;
+        String base = koth ? "koth.gameplay." : "settings.";
+        return switch (player.getGameMode()) {
+            case SPECTATOR -> config.getBoolean(base + "allow-spectators", false);
+            case CREATIVE -> config.getBoolean(base + "allow-creative", false);
+            default -> true;
+        };
+    }
+
+    java.util.Collection<Player> nearby(CapturePoint point) {
         Location center = point.getLocation();
-        if (center == null) {
-            return;
-        }
-
         World world = center.getWorld();
-        if (world == null) {
-            return;
-        }
-
-        Location glassLoc = center.clone();
-        glassLoc.setY((double) world.getHighestBlockYAt(glassLoc));
-        glassLoc.getBlock().setType(glassMaterial);
+        double radius = Math.max(16, point.getChunkRadius() * 16.0 + 2);
+        if (radius > 192 || world.getPlayers().size() < 16) return world.getPlayers();
+        return world.getNearbyPlayers(center, radius, world.getMaxHeight() - world.getMinHeight(), radius);
     }
 
-    private void storeOriginalBlock(Location loc) {
-        Block block = loc.getBlock();
-        this.originalBlocks.put(loc.clone(), block.getBlockData().clone());
-    }
-
-    private void removeBeacon(CapturePoint point) {
-        Location center = point.getLocation().clone();
-        World world = center.getWorld();
-        Location glassLoc = center.clone();
-        glassLoc.setY((double)world.getHighestBlockYAt(glassLoc));
-        Location beaconLoc = glassLoc.clone().subtract(0.0, 1.0, 0.0);
-        for (int x = -1; x <= 1; ++x) {
-            for (int z = -1; z <= 1; ++z) {
-                Location ironLoc = beaconLoc.clone().add((double)x, -1.0, (double)z);
-                this.restoreBlock(ironLoc);
-            }
+    private boolean prepareArena(Player player, CapturePoint point) {
+        if (!eligible(player, false) || isKothZoneActive(point.getId()) || isPointActive(point.getId())) return false;
+        if (worldGuardEnabled && !RegionRules.permits(player, point.getLocation())) {
+            player.sendMessage(Messages.get("errors.region-denied"));
+            return false;
         }
-        this.restoreBlock(beaconLoc);
-        this.restoreBlock(glassLoc);
-    }
-
-    private void restoreBlock(Location loc) {
-        BlockData originalData = this.originalBlocks.remove(loc);
-        if (originalData != null) {
-            Block block = loc.getBlock();
-            block.setBlockData(originalData);
+        if (!rollback.begin(point, conquestActive(point.getId()) ? "conquest" : "capture")) {
+            player.sendMessage(Messages.get("errors.arena-busy"));
+            return false;
         }
+        return true;
     }
 
     public boolean startCapture(Player player, String pointId) {
@@ -4875,9 +4858,10 @@ extends JavaPlugin {
             return false;
         }
 
+        if (!eligible(player, false)) return false;
         if (this.kothManager != null
             && this.kothManager.isEnabled()
-            && this.kothManager.isZoneManaged(pointId)) {
+            && (this.kothManager.isZoneManaged(pointId) || this.kothManager.isZoneActive(pointId))) {
             player.sendMessage(Messages.get("errors.capture-koth-managed", Map.of(
                 "zone", point.getName()
             )));
@@ -4887,7 +4871,7 @@ extends JavaPlugin {
         ZoneConfigManager zoneManager = zoneConfigManager;
 
         int minOnlinePlayers = config.getInt("settings.min-online-players", 5);
-        if (Bukkit.getOnlinePlayers().size() < minOnlinePlayers) {
+        if (Bukkit.getOnlinePlayers().stream().filter(p -> eligible(p, false)).count() < minOnlinePlayers) {
             String message = Messages.get("errors.not-enough-players", Map.of("minplayers", String.valueOf(minOnlinePlayers)));
             player.sendMessage(message);
             return false;
@@ -5001,7 +4985,7 @@ extends JavaPlugin {
             return false;
         }
 
-        createBeacon(point.getLocation());
+        if (!prepareArena(player, point)) return false;
 
         int preparationTime = zoneManager != null
             ? zoneManager.getInt(pointId, "capture.preparation.duration", 1)
@@ -5106,7 +5090,6 @@ extends JavaPlugin {
 
         session.startCapturePhase();
         point.setCapturingOwner(owner);
-        setBeaconBeamGlass(point, CAPTURE_BEAM_GLASS);
         this.captureProgressSoundBuckets.put(pointId, Math.max(0, session.getRemainingCaptureTime()) / 60);
 
         BossBar bossBar = captureBossBars.get(pointId);
@@ -5192,14 +5175,20 @@ extends JavaPlugin {
                 : ownerName;
             recordCaptureParticipation(session, point, activeOwner);
 
-            if (!graceEnabled && activeOwner != null && !hasAnyCapturingOwnerPlayerInZone(point, activeOwner)) {
+            ContestedState contestedState = evaluateContestedState(point, activeOwner);
+            if (contestedState.capturingPlayers == 0 && (!graceEnabled ||
+                session.isGraceActive() && session.getGraceSecondsRemaining() == 0)) {
+                if (leaveDecay(pointId)) {
+                    int step = Math.max(1, zoneConfigManager.getInt(pointId, "capture-conditions.leave-decay.seconds", 1));
+                    int remaining = session.getRemainingCaptureTime();
+                    if (step < session.getInitialCaptureTime() - remaining) {
+                        session.setRemainingCaptureTime(remaining + step);
+                        updateCaptureBossBar(bossBar, point, activeOwnerName, session, false, contestedState);
+                        return;
+                    }
+                }
                 cancelCapture(pointId, buildMovedTooFarReason(resolveMovedTooFarPlayerName(session, activeOwner)));
                 return;
-            }
-
-            ContestedState contestedState = ContestedState.clear();
-            if ((contestedEnabled || graceEnabled || speedPlayerScalingEnabledFinal) && activeOwner != null) {
-                contestedState = evaluateContestedState(point, activeOwner);
             }
 
             if (graceEnabled && activeOwner != null && contestedState.capturingPlayers <= 0) {
@@ -5215,7 +5204,7 @@ extends JavaPlugin {
                     session.decrementGraceSeconds();
                 }
 
-                if (session.getGraceSecondsRemaining() <= 0) {
+                if (session.getGraceSecondsRemaining() <= 0 && !leaveDecay(pointId)) {
                     session.clearGrace();
                     cancelCapture(pointId, "Grace timer expired");
                     return;
@@ -5261,7 +5250,13 @@ extends JavaPlugin {
                     broadcastMessage(contestedStartMessage);
                 }
 
-                applyContestedProgressPolicy(session, pointId, contestedPolicy);
+                if (contestedPolicy == ContestedProgressPolicy.CONTINUE) {
+                    session.decrementCaptureTimeBy(1);
+                    if (session.getRemainingCaptureTime() <= 0) {
+                        completeCapture(point);
+                        return;
+                    }
+                } else applyContestedProgressPolicy(session, pointId, contestedPolicy);
 
                 updateCaptureBossBar(
                     bossBar,
@@ -5316,7 +5311,7 @@ extends JavaPlugin {
                 activeOwnerName,
                 session,
                 false,
-                ContestedState.clear()
+                contestedState
             );
         }, 20L, 20L);
 
@@ -5331,8 +5326,8 @@ extends JavaPlugin {
             || owner == null) {
             return;
         }
-        for (Player participant : point.getLocation().getWorld().getPlayers()) {
-            if (participant == null || !participant.isOnline() || participant.isDead()) {
+        for (Player participant : nearby(point)) {
+            if (!eligible(participant, false)) {
                 continue;
             }
             if (doesPlayerMatchOwner(participant, owner) && isWithinZone(point, participant.getLocation())) {
@@ -5343,7 +5338,7 @@ extends JavaPlugin {
     }
 
     public void recordCaptureRewardKill(Player killer, Location location) {
-        if (killer == null || location == null) {
+        if (!eligible(killer, false) || location == null) {
             return;
         }
         for (CaptureSession session : new ArrayList<>(this.activeSessions.values())) {
@@ -5432,10 +5427,13 @@ extends JavaPlugin {
         if (this.conquestManager != null) {
             this.conquestManager.onCaptureComplete(point, previousOwner, capturingOwner);
         }
-        if (this.potionRewardManager != null && session != null) {
+        territories.changed(pointId, true);
+        boolean rewardPoint = territories.individual(pointId);
+        if (!rewardPoint && potionRewardManager != null) potionRewardManager.clearZone(pointId);
+        if (rewardPoint && this.potionRewardManager != null && session != null) {
             this.potionRewardManager.onCaptureComplete(point, session.getInitiatorUUID());
         }
-        if (this.commandRewardManager != null && session != null) {
+        if (rewardPoint && this.commandRewardManager != null && session != null) {
             this.commandRewardManager.executeZoneTrigger(
                 CommandRewardManager.Trigger.CAPTURE,
                 point,
@@ -5481,7 +5479,7 @@ extends JavaPlugin {
         boolean bonusEnabled = zoneConfigManager != null
             ? zoneConfigManager.getBoolean(pointId, "weekly-reset.first-capture-bonus.enabled", true)
             : this.config.getBoolean("weekly-reset.first-capture-bonus.enabled", true);
-        if (point.isFirstCaptureBonusAvailable() && bonusEnabled) {
+        if (rewardPoint && point.isFirstCaptureBonusAvailable() && bonusEnabled) {
             double minBonus = zoneConfigManager != null
                 ? zoneConfigManager.getDouble(pointId, "weekly-reset.first-capture-bonus.amount-range.min", 500.0)
                 : this.config.getDouble("weekly-reset.first-capture-bonus.amount-range.min", 500.0);
@@ -5496,7 +5494,7 @@ extends JavaPlugin {
             if (session != null && session.getInitiatorUUID() != null) {
                 bonusTarget = Bukkit.getPlayer(session.getInitiatorUUID());
             }
-            if (bonusTarget != null) {
+            if (eligible(bonusTarget, false)) {
                 boolean bonusPaid = depositPlayerReward(
                     bonusTarget,
                     bonus,
@@ -5561,7 +5559,6 @@ extends JavaPlugin {
         
         if (point != null) {
             point.setCapturingOwner(null);
-            this.removeBeacon(point);
         }
 
         BossBar bossBar = this.captureBossBars.remove(normalizedPointId);
@@ -5582,6 +5579,7 @@ extends JavaPlugin {
         }
 
         cancelTask(this.captureTasks.remove(normalizedPointId));
+        rollback.end(normalizedPointId, "capture-failed");
         removeActiveSession(normalizedPointId);
         if (point != null && applyCaptureCooldown(point, normalizedPointId, CooldownTrigger.FAIL)) {
             saveCapturePoints();
@@ -5692,6 +5690,7 @@ extends JavaPlugin {
         
         // Apply the same success-state transitions as a normal completed capture.
         point.setControllingOwner(forcedOwner);
+        territories.changed(pointId, false);
         point.setCapturingOwner(null);
         point.setCaptureProgress(0.0);
         point.setLastCaptureTime(System.currentTimeMillis());
@@ -5796,6 +5795,7 @@ extends JavaPlugin {
     }
 
     public boolean deleteCapturePoint(String pointId) {
+        if (rollback.busy(pointId) || territories.assigned(pointId) || conquestActive(pointId) || isKothZoneActive(pointId)) return false;
         CapturePoint point = capturePoints.get(pointId);
         if (point == null) {
             return false;
@@ -5812,7 +5812,6 @@ extends JavaPlugin {
             reinforcementListener.clearReinforcements(pointId);
         }
         
-        removeBeacon(point);
 
         BukkitTask scheduled = captureTasks.remove(pointId);
         if (scheduled != null && !scheduled.isCancelled()) {
@@ -7031,7 +7030,7 @@ extends JavaPlugin {
 
         List<Player> candidates = new ArrayList<>();
         for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online == null || !online.isOnline() || online.isDead()) {
+            if (!eligible(online, false)) {
                 continue;
             }
             if (!doesPlayerMatchOwner(online, controllingOwner)) {
@@ -7122,7 +7121,7 @@ extends JavaPlugin {
 
     public void distributeRewards() {
         for (CapturePoint point : this.capturePoints.values()) {
-            if (!isDailyReward(point.getId())) {
+            if (!territories.individual(point.getId()) || !isDailyReward(point.getId())) {
                 continue;
             }
             CaptureOwner controllingOwner = resolveControllingOwner(point);
@@ -7528,6 +7527,7 @@ extends JavaPlugin {
     }
 
     private boolean isHourlyReward(String pointId) {
+        if (territories != null && !territories.individual(pointId)) return false;
         return "hourly".equalsIgnoreCase(getRewardType(pointId));
     }
 
@@ -7686,6 +7686,10 @@ extends JavaPlugin {
         return this.commandRewardManager;
     }
 
+    void territoryPermission(Player recipient, String permission, String id) {
+        if (permissionRewardManager != null) permissionRewardManager.grantPermission(recipient, permission, "territory:" + id, 0);
+    }
+
     public CaptureOwner resolveRewardOwner(Player player) {
         return resolveCaptureOwner(player);
     }
@@ -7821,6 +7825,7 @@ extends JavaPlugin {
     }
 
     public void removeCapturePoint(String pointId) {
+        if (rollback.busy(pointId) || territories.assigned(pointId) || conquestActive(pointId) || isKothZoneActive(pointId)) return;
         if (pointId == null || pointId.trim().isEmpty()) {
             return;
         }
@@ -8075,7 +8080,7 @@ extends JavaPlugin {
             return false;
         }
 
-        createBeacon(point.getLocation());
+        if (!prepareArena(player, point)) return false;
 
         CaptureSession session = new CaptureSession(point, owner, player, preparationSeconds / 60, captureSeconds / 60);
         session.getPlayers().add(player);

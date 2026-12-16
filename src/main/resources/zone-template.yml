@@ -383,13 +383,16 @@ capture-conditions:
   contested:
     # Enable contested state when the capturing owner and a competing owner are inside the zone
     enabled: false
-    # Progress behavior while contested: PAUSE, DECAY, or ROLLBACK
+    # Progress behavior while contested: PAUSE, CONTINUE, DECAY, or ROLLBACK
     progress-policy: "PAUSE"
     # Used when progress-policy = DECAY (seconds added back to capture timer per second contested)
     decay-seconds: 1
     # Used when progress-policy = ROLLBACK (stronger reverse progress per second contested)
     rollback-seconds: 3
 
+  leave-decay:
+    enabled: false
+    seconds: 1
   leave-grace:
     # Enable a grace window before capture is cancelled when no capturing-owner players remain in zone
     enabled: false
@@ -447,6 +450,7 @@ colors:
 
 # Bossbar configuration
 bossbar:
+  show-counts: false
   # Master toggle for capture bossbar updates
   enabled: true
   # Show contested bossbar state/title while contested
@@ -545,3 +549,32 @@ pl3xmap:
     unclaimed: "#808080"
     controlled: "#8B0000"
     capturing: "#FFA500"
+
+# Terrain restoration is independent of contested timer reversal.
+rollback:
+  enabled: false
+  mode: CHANGES
+  delay: "5m"
+  # Required for circular SNAPSHOT arenas. Use integer world coordinates.
+  min-y: null
+  max-y: null
+  triggers:
+    capture-complete: true
+    capture-cancelled: true
+    capture-failed: true
+    koth-ended: true
+    conquest-ended: true
+  restore:
+    broken-blocks: true
+    placed-blocks: true
+    explosions: true
+    fluids: true
+    fire: true
+    containers: true
+  protection:
+    prevent-block-drops: true
+    prevent-container-looting: true
+    prevent-item-duplication: true
+    lock-during-restoration: true
+  blocks-per-tick: 100
+  cooldown-after-restore: "30s"

@@ -220,6 +220,8 @@ public final class Pl3xMapProvider implements MapProvider {
         if (conquest != null && !conquest.isEmpty()) {
             html.append("<div>Conquest: ").append(escape(conquest)).append("</div>");
         }
+        String territory = plugin.territories.line(point.getId());
+        if (!territory.isEmpty()) html.append("<div>").append(escape(territory)).append("</div>");
         html.append("</div>");
         return html.toString();
     }

@@ -1,4 +1,12 @@
 {
+  "messages.koth.countdown": "&eKOTH starts in {time}s.",
+  "messages.koth.timeout": "&eKOTH ended without a winner at {zone}.",
+  "messages.territory.changed": "&6{territory} &7| Control: &f{owner}",
+  "bossbar.counts": " &7| &c{attackers} attackers &7/ &b{defenders} defenders",
+  "errors.arena-busy": "&cThis arena is busy or needs restoration. Try again later.",
+  "errors.region-denied": "&cCapture is unavailable in this region.",
+  "messages.battle.help": "&e/cap territory list | info <id>",
+  "messages.battle.admin": "&e/cap admin validate | rollback | snapshot | territory | koth pause/resume/next",
   "commands.capture.help": "Main capture command. Use /capture help for more info",
   "commands.capture.start": "Start a capture session",
   "commands.capture.stop": "Stop an active capture session",

@@ -74,16 +74,18 @@ public class ZoneProtectionListener implements Listener {
         if (event == null || event.getLocation() == null) {
             return;
         }
-        String zoneId = getZoneIdAtLocation(event.getLocation());
-        if (zoneId != null) {
-            if (isRuleAllowedDuringCapturePhase(zoneId, "capture.capture.allow-explosions", false)) {
-                return;
-            }
-            boolean preventExplosions = plugin.getZoneConfigManager().getBoolean(zoneId, "protection.prevent-explosions", true);
-            if (preventExplosions) {
-                event.setCancelled(true);
-            }
-        }
+        event.blockList().removeIf(this::protectedFromExplosion);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockExplode(org.bukkit.event.block.BlockExplodeEvent event) {
+        event.blockList().removeIf(this::protectedFromExplosion);
+    }
+
+    private boolean protectedFromExplosion(org.bukkit.block.Block block) {
+        String id = getZoneIdAtLocation(block.getLocation());
+        return id != null && !isRuleAllowedDuringCapturePhase(id, "capture.capture.allow-explosions", false)
+            && getZoneBoolean(id, "protection.prevent-explosions", true);
     }
 
     @EventHandler
@@ -92,7 +94,8 @@ public class ZoneProtectionListener implements Listener {
         if (event == null || event.getEntity() == null || event.getDamager() == null) {
             return;
         }
-        if (!(event.getEntity() instanceof Player) || !(event.getDamager() instanceof Player)) {
+        Object source = event.getDamager() instanceof org.bukkit.entity.Projectile p ? p.getShooter() : event.getDamager();
+        if (!(event.getEntity() instanceof Player) || !(source instanceof Player attacker)) {
             return;
         }
         String zoneId = getZoneIdAtLocation(event.getEntity().getLocation());
@@ -107,7 +110,7 @@ public class ZoneProtectionListener implements Listener {
             boolean preventPvp = plugin.getZoneConfigManager().getBoolean(zoneId, "protection.prevent-pvp", false);
             if (preventPvp) {
                 event.setCancelled(true);
-                plugin.sendNotification((Player) event.getDamager(), Messages.get("protection.pvp-blocked"));
+                plugin.sendNotification(attacker, Messages.get("protection.pvp-blocked"));
             }
         }
     }
@@ -287,6 +290,7 @@ public class ZoneProtectionListener implements Listener {
 
     private boolean isRuleAllowedDuringCapturePhase(String zoneId, String path, boolean fallback) {
         CaptureSession session = plugin.getActiveSession(zoneId);
+        if (plugin.isKothZoneActive(zoneId)) return getZoneBoolean(zoneId, path, fallback);
         if (session == null || session.isInPreparationPhase()) {
             return false;
         }

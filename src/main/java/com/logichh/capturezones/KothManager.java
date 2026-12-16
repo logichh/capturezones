@@ -22,8 +22,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -34,7 +32,6 @@ public final class KothManager {
     private static final DateTimeFormatter SCHEDULE_TIME_FORMAT = DateTimeFormatter.ofPattern("H:mm");
     private static final int DEFAULT_CAPTURE_SECONDS = 180;
     private static final double DEFAULT_HOLD_RADIUS_BLOCKS = 5.0;
-    private static final Material HOLD_OUTLINE_MATERIAL = Material.RED_CONCRETE;
     private static final int VISUAL_PROGRESS_UPDATE_STEP_SECONDS = 5;
 
     private enum ActivationSelectionMode {
@@ -44,19 +41,19 @@ public final class KothManager {
 
         private static ActivationSelectionMode fromConfig(String raw) {
             if (raw == null || raw.trim().isEmpty()) {
-                return ALL;
+                return LIST;
             }
             try {
                 return ActivationSelectionMode.valueOf(raw.trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException ignored) {
-                return ALL;
+                return LIST;
             }
         }
     }
 
     private enum ContestedBehavior {
         PAUSE,
-        RESET;
+        RESET, CONTINUE, DECAY;
 
         private static ContestedBehavior fromConfig(String raw) {
             if (raw == null || raw.trim().isEmpty()) {
@@ -118,6 +115,9 @@ public final class KothManager {
         private UUID holderUuid;
         private String holderName;
         private int progressSeconds;
+        private String holderKey;
+        private int elapsed, empty, participants;
+        private boolean contested;
 
         private ActiveKothZone(String zoneId, int captureSeconds) {
             this.zoneId = zoneId;
@@ -144,29 +144,9 @@ public final class KothManager {
         }
     }
 
-    private static final class OutlineSurfaceSnapshot {
-        private final UUID worldId;
-        private final int x;
-        private final int y;
-        private final int z;
-        private final BlockData originalData;
-        private int references;
-
-        private OutlineSurfaceSnapshot(UUID worldId, int x, int y, int z, BlockData originalData) {
-            this.worldId = worldId;
-            this.x = x;
-            this.y = y;
-            this.z = z;
-            this.originalData = originalData;
-            this.references = 0;
-        }
-    }
-
     private final CaptureZones plugin;
     private final Random random;
     private final Map<String, ActiveKothZone> activeZones;
-    private final Map<String, Set<String>> outlineKeysByZone;
-    private final Map<String, OutlineSurfaceSnapshot> outlineSnapshotsByKey;
     private final Set<String> scheduleTriggerKeys;
     private final Set<String> warnedInvalidScheduleEntries;
     private BukkitTask scheduleTask;
@@ -176,8 +156,6 @@ public final class KothManager {
         this.plugin = plugin;
         this.random = new Random();
         this.activeZones = new LinkedHashMap<>();
-        this.outlineKeysByZone = new LinkedHashMap<>();
-        this.outlineSnapshotsByKey = new LinkedHashMap<>();
         this.scheduleTriggerKeys = new LinkedHashSet<>();
         this.warnedInvalidScheduleEntries = new HashSet<>();
     }
@@ -188,6 +166,10 @@ public final class KothManager {
             clearActiveZones();
             return;
         }
+        loadSchedule();
+        lastCheck = System.currentTimeMillis() / 60000 * 60000 - 1;
+        if (recurring() && nextRun == 0) nextRun = System.currentTimeMillis() + Math.max(1, duration("recurring.interval", "1h")) * 1000L;
+        saveSchedule();
         startScheduleTask();
         startTickTask();
     }
@@ -225,7 +207,8 @@ public final class KothManager {
 
         List<String> configured = resolveConfiguredZoneIds();
         if (configured.isEmpty()) {
-            return plugin.getCapturePoint(normalized) != null;
+            return mode == ActivationSelectionMode.RANDOM && plugin.getConfig().getStringList("koth.activation.zones").isEmpty()
+                && plugin.getCapturePoint(normalized) != null;
         }
         return configured.stream().anyMatch(id -> id.equalsIgnoreCase(normalized));
     }
@@ -309,13 +292,10 @@ public final class KothManager {
                 continue;
             }
 
-            // Keep normal capture sessions separate from KOTH events.
-            if (plugin.isPointActive(zoneId)) {
-                plugin.stopCapture(zoneId, "KOTH activated for this zone");
-            }
-
+            if (plugin.isPointActive(zoneId) || plugin.conquestActive(zoneId)
+                || plugin.territories.assigned(zoneId) || !plugin.rollback.begin(point, "koth")) continue;
             activeZones.put(zoneId, new ActiveKothZone(zoneId, captureSeconds));
-            applyHoldOutline(zoneId, point, resolveHoldRadiusBlocks());
+            previousZone = zoneId;
             activated++;
             activatedZoneIds.add(zoneId);
 
@@ -356,7 +336,7 @@ public final class KothManager {
         if (removed == null) {
             return false;
         }
-        removeHoldOutline(zoneId.trim());
+        finishArena(zoneId.trim());
         if (announce) {
             CapturePoint point = plugin.getCapturePoint(zoneId);
             String zoneName = point != null ? point.getName() : zoneId;
@@ -386,7 +366,7 @@ public final class KothManager {
     }
 
     private void startScheduleTask() {
-        if (!plugin.getConfig().getBoolean("koth.schedule.enabled", true)) {
+        if (!plugin.getConfig().getBoolean("koth.schedule.enabled", true) && !recurring()) {
             return;
         }
         int intervalSeconds = Math.max(5, plugin.getConfig().getInt("koth.schedule.check-interval-seconds", 30));
@@ -394,7 +374,7 @@ public final class KothManager {
             plugin,
             this::checkAndTriggerScheduledEvents,
             20L,
-            intervalSeconds * 20L
+            recurring() ? 20L : Math.min(30, intervalSeconds) * 20L
         );
     }
 
@@ -419,46 +399,129 @@ public final class KothManager {
     }
 
     private void clearActiveZones() {
-        if (activeZones.isEmpty() && outlineKeysByZone.isEmpty()) {
+        if (activeZones.isEmpty()) {
             return;
         }
         List<String> removedZoneIds = new ArrayList<>(activeZones.keySet());
         for (String zoneId : removedZoneIds) {
-            removeHoldOutline(zoneId);
+            finishArena(zoneId);
         }
-        clearDanglingOutlines();
         activeZones.clear();
         for (String zoneId : removedZoneIds) {
             plugin.refreshPointVisuals(zoneId);
         }
     }
 
-    private void checkAndTriggerScheduledEvents() {
-        if (!isEnabled()) {
-            return;
-        }
-        if (!isScheduleDayAllowed()) {
-            return;
-        }
-        if (!isScheduleOverlapAllowed() && !activeZones.isEmpty()) {
-            return;
-        }
+    private long nextRun, lastCheck;
+    private String previousZone;
+    private boolean paused;
+    private boolean scheduleLoaded;
 
+    private void loadSchedule() {
+        if (scheduleLoaded) return;
+        scheduleLoaded = true;
+        var saved = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
+            new java.io.File(plugin.getDataFolder(), "koth-schedule.yml"));
+        nextRun = saved.getLong("next");
+        paused = saved.getBoolean("paused");
+        previousZone = saved.getString("previous");
+        scheduleTriggerKeys.addAll(saved.getStringList("triggered"));
+    }
+
+    private void saveSchedule() {
+        var data = new org.bukkit.configuration.file.YamlConfiguration();
+        data.set("next", nextRun);
+        data.set("paused", paused);
+        data.set("previous", previousZone);
+        data.set("triggered", new ArrayList<>(scheduleTriggerKeys));
+        plugin.stateWriter.save(plugin.getDataFolder().toPath().resolve("koth-schedule.yml"), data.saveToString(), plugin.getLogger());
+    }
+    private int warnedAt = -1;
+
+    private boolean recurring() {
+        return plugin.getConfig().getBoolean("koth.recurring.enabled", false);
+    }
+
+    private int duration(String path, String fallback) {
+        try {
+            return BattleRules.seconds(plugin.getConfig().getString("koth." + path, fallback));
+        } catch (IllegalArgumentException bad) {
+            warnInvalidScheduleEntry(path, "Invalid KOTH duration " + path);
+            return BattleRules.seconds(fallback);
+        }
+    }
+
+    private void finishArena(String id) {
+        plugin.rollback.end(id, "koth-ended");
+        if (recurring()) {
+            nextRun = Math.max(nextRun, System.currentTimeMillis() + duration("recurring.downtime", "10m") * 1000L);
+            saveSchedule();
+        }
+    }
+
+    void pause(boolean value) {
+        paused = value;
+        saveSchedule();
+        lastCheck = System.currentTimeMillis();
+    }
+
+    String nextEvent() {
+        if (!isEnabled() || paused) return paused ? "Paused" : "Disabled";
+        if (recurring() && !activeZones.isEmpty()) return "Rotation after current event";
+        if (recurring()) return "Next rotation in " + Math.max(0, (nextRun - System.currentTimeMillis()) / 1000) + "s";
+        if (!plugin.getConfig().getBoolean("koth.schedule.enabled", true)) return "Manual";
         LocalDateTime now = LocalDateTime.now();
-        List<LocalTime> scheduleTimes = resolveScheduleTimes();
-        if (scheduleTimes.isEmpty()) {
+        for (int day = 0; day <= 7; day++) {
+            LocalDate date = now.toLocalDate().plusDays(day);
+            if (!isScheduleDayAllowed(date)) continue;
+            var next = resolveScheduleTimes().stream().map(date::atTime).filter(t -> t.isAfter(now)).min(LocalDateTime::compareTo);
+            if (next.isPresent()) return next.get().toString();
+        }
+        return "None";
+    }
+
+    Map<String, Object> details(String id) {
+        var state = activeZones.get(id);
+        if (state == null) return Map.of();
+        return Map.of("holder", state.holderName, "team", teamMode() ? state.holderName : "",
+            "contested", state.contested, "participants", state.participants, "progress", state.progressSeconds);
+    }
+
+    private boolean teamMode() {
+        return plugin.getConfig().getBoolean("koth.gameplay.team-mode", false);
+    }
+
+    private void checkAndTriggerScheduledEvents() {
+        long now = System.currentTimeMillis();
+        long since = lastCheck;
+        lastCheck = now;
+        if (!isEnabled() || paused || (!isScheduleOverlapAllowed() && !activeZones.isEmpty())) return;
+        if (recurring()) {
+            if (!activeZones.isEmpty()) return;
+            int left = (int) Math.ceil((nextRun - now) / 1000.0);
+            if (left > 0 && left != warnedAt && (left == 10 || left == 5 ||
+                left == plugin.getConfig().getInt("koth.recurring.countdown-seconds", 30))) {
+                warnedAt = left;
+                plugin.broadcastChatMessage(Messages.get("messages.koth.countdown", Map.of("time", String.valueOf(left))));
+            }
+            if (left <= 0) {
+                boolean started = startConfiguredEvent();
+                nextRun = now + (started ? Math.max(1, duration("recurring.interval", "1h")) : 10) * 1000L;
+                warnedAt = -1;
+                saveSchedule();
+            }
             return;
         }
-
-        for (LocalTime configuredTime : scheduleTimes) {
-            if (configuredTime.getHour() != now.getHour() || configuredTime.getMinute() != now.getMinute()) {
-                continue;
+        if (!plugin.getConfig().getBoolean("koth.schedule.enabled", true)) return;
+        LocalDate date = LocalDate.now();
+        for (LocalDate day : List.of(date.minusDays(1), date)) {
+            if (!isScheduleDayAllowed(day)) continue;
+            for (LocalTime time : resolveScheduleTimes()) {
+                long due = day.atTime(time).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+                if (due > now || due <= since || !scheduleTriggerKeys.add(day + "|" + time)) continue;
+                saveSchedule();
+                startConfiguredEvent();
             }
-            String triggerKey = now.toLocalDate() + "|" + configuredTime;
-            if (!scheduleTriggerKeys.add(triggerKey)) {
-                continue;
-            }
-            startConfiguredEvent();
         }
 
         // Keep this set bounded and naturally self-cleaning.
@@ -489,7 +552,7 @@ public final class KothManager {
             String zoneId = entry.getKey();
             ActiveKothZone state = entry.getValue();
             if (state == null) {
-                removeHoldOutline(zoneId);
+                finishArena(zoneId);
                 iterator.remove();
                 changedZoneIds.add(zoneId);
                 continue;
@@ -497,7 +560,7 @@ public final class KothManager {
 
             CapturePoint point = plugin.getCapturePoint(zoneId);
             if (point == null || point.getLocation() == null || point.getLocation().getWorld() == null) {
-                removeHoldOutline(zoneId);
+                finishArena(zoneId);
                 iterator.remove();
                 changedZoneIds.add(zoneId);
                 continue;
@@ -505,51 +568,76 @@ public final class KothManager {
 
             state.captureSeconds = Math.max(1, resolveCaptureSeconds());
             List<Player> contenders = collectContenders(point, holdRadius);
-            if (contenders.isEmpty()) {
-                if (resetWhenEmpty && state.progressSeconds > 0) {
-                    state.progressSeconds = 0;
-                    state.holderUuid = null;
-                    state.holderName = "";
-                    changedZoneIds.add(zoneId);
-                }
+            drawOutline(point, holdRadius);
+            Map<String, List<Player>> groups = new LinkedHashMap<>();
+            for (Player player : contenders) {
+                CaptureOwner owner = teamMode() ? plugin.resolveRewardOwner(player) : null;
+                if (teamMode() && owner == null) continue;
+                String key = owner == null ? player.getUniqueId().toString() : ActiveConquestMatch.ownerKey(owner);
+                groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(player);
+            }
+            state.participants = groups.values().stream().mapToInt(List::size).sum();
+            state.contested = groups.size() > 1;
+            state.empty = groups.isEmpty() ? state.empty + 1 : 0;
+            state.elapsed++;
+            int max = duration("gameplay.max-duration", "0s");
+            int timeout = duration("gameplay.empty-timeout", "0s");
+            if ((max > 0 && state.elapsed > max) || (timeout > 0 && state.empty >= timeout)) {
+                iterator.remove();
+                finishArena(zoneId);
+                changedZoneIds.add(zoneId);
+                plugin.broadcastChatMessage(Messages.get("messages.koth.timeout", Map.of("zone", point.getName())));
                 continue;
             }
-
-            if (contenders.size() > 1) {
-                if (contestedBehavior == ContestedBehavior.RESET && state.progressSeconds > 0) {
-                    state.progressSeconds = 0;
-                    state.holderUuid = null;
+            if (groups.isEmpty()) {
+                int decay = Math.max(0, plugin.getConfig().getInt("koth.gameplay.empty-decay-seconds", 0));
+                state.progressSeconds = resetWhenEmpty ? 0 : Math.max(0, state.progressSeconds - decay);
+                if (state.progressSeconds == 0) {
+                    state.holderKey = null;
                     state.holderName = "";
-                    changedZoneIds.add(zoneId);
+                    state.holderUuid = null;
+                }
+                if (resetWhenEmpty || decay > 0) changedZoneIds.add(zoneId);
+                continue;
+            }
+            if (state.participants < plugin.getConfig().getInt("koth.gameplay.min-participants", 1)) continue;
+            if (state.contested) {
+                boolean present = groups.containsKey(state.holderKey);
+                state.progressSeconds = BattleRules.contested(contestedBehavior.name(), state.progressSeconds,
+                    plugin.getConfig().getInt("koth.gameplay.decay-seconds", 1), present);
+                if (contestedBehavior == ContestedBehavior.RESET) {
+                    state.holderUuid = null;
+                    state.holderKey = null;
+                    state.holderName = "";
                 }
                 for (Player contender : contenders) {
-                    sendActionBar(contender, Messages.get("messages.koth.actionbar.contested", Map.of(
-                        "zone", point.getName()
-                    )));
+                    sendActionBar(contender, Messages.get("messages.koth.actionbar.contested", Map.of("zone", point.getName())));
                 }
-                continue;
-            }
-
-            Player holder = contenders.get(0);
-            UUID holderId = holder.getUniqueId();
-            if (state.holderUuid == null || !state.holderUuid.equals(holderId)) {
-                state.holderUuid = holderId;
-                state.holderName = holder.getName();
-                state.progressSeconds = 0;
-                plugin.broadcastChatMessage(Messages.get("messages.koth.new-holder", Map.of(
-                    "zone", point.getName(),
-                    "player", holder.getName()
-                )));
                 changedZoneIds.add(zoneId);
+                if (!present || contestedBehavior != ContestedBehavior.CONTINUE) continue;
+            } else {
+                String next = groups.keySet().iterator().next();
+                if (!next.equals(state.holderKey)) {
+                    state.holderKey = next;
+                    Player first = groups.get(next).get(0);
+                    state.holderUuid = first.getUniqueId();
+                    state.holderName = teamMode() ? plugin.resolveRewardOwner(first).getDisplayName() : first.getName();
+                    state.progressSeconds = 0;
+                    plugin.broadcastChatMessage(Messages.get("messages.koth.new-holder", Map.of(
+                        "zone", point.getName(), "player", state.holderName)));
+                    changedZoneIds.add(zoneId);
+                }
+                state.progressSeconds++;
             }
-
-            state.progressSeconds = Math.min(state.captureSeconds, state.progressSeconds + 1);
+            List<Player> winners = groups.get(state.holderKey);
+            winners.sort(java.util.Comparator.comparing(Player::getUniqueId));
+            Player holder = winners.stream().filter(p -> p.getUniqueId().equals(state.holderUuid)).findFirst().orElse(winners.get(0));
             int remainingSeconds = Math.max(0, state.captureSeconds - state.progressSeconds);
             int progressPercent = state.captureSeconds <= 0
                 ? 0
                 : (int) Math.max(0, Math.min(100, Math.round(((double) state.progressSeconds / (double) state.captureSeconds) * 100.0)));
 
-            sendActionBar(holder, Messages.get("messages.koth.actionbar.capturing", Map.of(
+            for (Player teammate : winners) sendActionBar(teammate, Messages.get("messages.koth.actionbar.capturing", Map.of(
                 "zone", point.getName(),
                 "time", formatTime(remainingSeconds),
                 "progress", String.valueOf(progressPercent)
@@ -564,7 +652,14 @@ public final class KothManager {
                 continue;
             }
 
-            RewardResult rewards = rewardWinner(point, holder);
+            String distribution = plugin.getConfig().getString("koth.gameplay.team-rewards", "SPLIT");
+            boolean split = teamMode() && distribution.equalsIgnoreCase("SPLIT");
+            RewardResult rewards = rewardWinner(point, holder, split ? winners : List.of(holder));
+            if (teamMode() && distribution.equalsIgnoreCase("EACH")) {
+                for (Player player : winners) {
+                    if (player != holder) rewardWinner(point, player, List.of(player));
+                }
+            }
             CommandRewardManager commandRewards = plugin.getCommandRewardManager();
             if (commandRewards != null) {
                 CaptureOwner winnerOwner = plugin.resolveRewardOwner(holder);
@@ -575,20 +670,20 @@ public final class KothManager {
             String rewardSummary = buildRewardSummary(rewards);
             plugin.broadcastChatMessage(Messages.get("messages.koth.captured", Map.of(
                 "zone", point.getName(),
-                "player", holder.getName(),
+                "player", state.holderName,
                 "rewards", rewardSummary
             )));
             if (plugin.getDiscordWebhook() != null) {
                 plugin.getDiscordWebhook().sendKothCaptured(
                     zoneId,
                     point.getName(),
-                    holder.getName(),
+                    state.holderName,
                     formatTime(state.captureSeconds),
                     rewardSummary
                 );
             }
             plugin.playCaptureSoundAtLocation("capture-complete", point.getLocation());
-            removeHoldOutline(zoneId);
+            finishArena(zoneId);
             iterator.remove();
             changedZoneIds.add(zoneId);
         }
@@ -609,10 +704,11 @@ public final class KothManager {
 
         Location center = point.getLocation();
         List<Player> contenders = new ArrayList<>();
-        for (Player online : world.getPlayers()) {
-            if (online == null || !online.isOnline() || online.isDead()) {
+        for (Player online : plugin.nearby(point)) {
+            if (!plugin.eligible(online, true)) {
                 continue;
             }
+            if (plugin.isWorldGuardEnabled() && !RegionRules.permits(online, point.getLocation())) continue;
             if (!plugin.isWithinZone(point, online.getLocation())) {
                 continue;
             }
@@ -636,7 +732,7 @@ public final class KothManager {
         return dx <= holdRadiusBlocks && dz <= holdRadiusBlocks;
     }
 
-    private RewardResult rewardWinner(CapturePoint point, Player winner) {
+    private RewardResult rewardWinner(CapturePoint point, Player winner, List<Player> recipients) {
         RewardResult result = new RewardResult();
         if (point == null || winner == null) {
             return result;
@@ -648,17 +744,15 @@ public final class KothManager {
             double configuredAmount = plugin.getConfig().getDouble("koth.rewards.money.amount", -1.0);
             double amount = configuredAmount > 0.0 ? configuredAmount : plugin.getBaseReward(point);
             if (amount > 0.0) {
-                boolean paid = plugin.depositPlayerReward(
-                    winner,
-                    amount,
-                    "KOTH capture reward for " + point.getName()
-                );
-                if (paid) {
-                    result.moneyAmount = amount;
-                    plugin.sendNotification(winner, Messages.get("messages.koth.reward.money", Map.of(
-                        "zone", point.getName(),
-                        "amount", String.format(Locale.ROOT, "%.2f", amount)
-                    )));
+                long cents = Math.round(amount * 100);
+                for (int i = 0; i < recipients.size(); i++) {
+                    Player target = recipients.get(i);
+                    double share = BattleRules.share(cents, recipients.size(), i) / 100.0;
+                    if (share > 0 && plugin.depositPlayerReward(target, share, "KOTH " + pointId)) {
+                        result.moneyAmount += share;
+                        plugin.sendNotification(target, Messages.get("messages.koth.reward.money", Map.of(
+                            "zone", point.getName(), "amount", String.format(Locale.ROOT, "%.2f", share))));
+                    }
                 }
             }
         }
@@ -837,104 +931,19 @@ public final class KothManager {
         return String.join(" | ", parts);
     }
 
-    private void applyHoldOutline(String zoneId, CapturePoint point, double holdRadiusBlocks) {
-        if (zoneId == null || zoneId.trim().isEmpty() || point == null || point.getLocation() == null) {
-            return;
-        }
-        Location center = point.getLocation();
-        World world = center.getWorld();
-        if (world == null) {
-            return;
-        }
-
-        removeHoldOutline(zoneId);
-
-        int centerX = center.getBlockX();
-        int centerZ = center.getBlockZ();
-        int holdRadius = Math.max(1, (int) Math.ceil(Math.max(0.5d, holdRadiusBlocks)));
-        int outlineRadius = holdRadius + 1;
-        Set<String> zoneKeys = new LinkedHashSet<>();
-
-        for (int x = centerX - outlineRadius; x <= centerX + outlineRadius; x++) {
-            for (int z = centerZ - outlineRadius; z <= centerZ + outlineRadius; z++) {
-                boolean edge = x == centerX - outlineRadius
-                    || x == centerX + outlineRadius
-                    || z == centerZ - outlineRadius
-                    || z == centerZ + outlineRadius;
-                if (!edge) {
-                    continue;
-                }
-
-                Block surface = world.getHighestBlockAt(x, z);
-                if (surface == null || surface.getY() < world.getMinHeight() || surface.getY() >= world.getMaxHeight()) {
-                    continue;
-                }
-
-                String key = toSurfaceKey(world.getUID(), x, surface.getY(), z);
-                OutlineSurfaceSnapshot snapshot = outlineSnapshotsByKey.get(key);
-                if (snapshot == null) {
-                    snapshot = new OutlineSurfaceSnapshot(
-                        world.getUID(),
-                        x,
-                        surface.getY(),
-                        z,
-                        surface.getBlockData().clone()
-                    );
-                    outlineSnapshotsByKey.put(key, snapshot);
-                }
-                snapshot.references++;
-                zoneKeys.add(key);
-                surface.setType(HOLD_OUTLINE_MATERIAL, false);
+    private void drawOutline(CapturePoint point, double radius) {
+        if (!plugin.getConfig().getBoolean("koth.gameplay.show-outline", true)) return;
+        Location at = point.getLocation();
+        int steps = Math.max(4, Math.min(64, (int) Math.ceil(radius * 2)));
+        for (int i = 0; i < steps; i++) {
+            double offset = radius * (2.0 * i / steps - 1);
+            for (int side : new int[]{-1, 1}) {
+                at.getWorld().spawnParticle(org.bukkit.Particle.END_ROD, at.getX() + offset,
+                    at.getY() + 0.3, at.getZ() + side * radius, 1, 0, 0, 0, 0);
+                at.getWorld().spawnParticle(org.bukkit.Particle.END_ROD, at.getX() + side * radius,
+                    at.getY() + 0.3, at.getZ() + offset, 1, 0, 0, 0, 0);
             }
         }
-
-        if (!zoneKeys.isEmpty()) {
-            outlineKeysByZone.put(zoneId.trim(), zoneKeys);
-        }
-    }
-
-    private void removeHoldOutline(String zoneId) {
-        if (zoneId == null || zoneId.trim().isEmpty()) {
-            return;
-        }
-        Set<String> keys = outlineKeysByZone.remove(zoneId.trim());
-        if (keys == null || keys.isEmpty()) {
-            return;
-        }
-
-        for (String key : keys) {
-            if (key == null || key.trim().isEmpty()) {
-                continue;
-            }
-            OutlineSurfaceSnapshot snapshot = outlineSnapshotsByKey.get(key);
-            if (snapshot == null) {
-                continue;
-            }
-            snapshot.references = Math.max(0, snapshot.references - 1);
-            if (snapshot.references > 0) {
-                continue;
-            }
-
-            World world = Bukkit.getWorld(snapshot.worldId);
-            if (world != null) {
-                Block block = world.getBlockAt(snapshot.x, snapshot.y, snapshot.z);
-                block.setBlockData(snapshot.originalData, false);
-            }
-            outlineSnapshotsByKey.remove(key);
-        }
-    }
-
-    private void clearDanglingOutlines() {
-        if (!outlineKeysByZone.isEmpty()) {
-            for (String zoneId : new ArrayList<>(outlineKeysByZone.keySet())) {
-                removeHoldOutline(zoneId);
-            }
-        }
-        outlineSnapshotsByKey.clear();
-    }
-
-    private String toSurfaceKey(UUID worldId, int x, int y, int z) {
-        return worldId + "|" + x + "|" + y + "|" + z;
     }
 
     private void sendActionBar(Player player, String message) {
@@ -944,13 +953,13 @@ public final class KothManager {
         plugin.sendActionBarMessage(player, message);
     }
 
-    private boolean isScheduleDayAllowed() {
+    private boolean isScheduleDayAllowed(LocalDate date) {
         List<String> rawDays = plugin.getConfig().getStringList("koth.schedule.days");
         if (rawDays == null || rawDays.isEmpty()) {
             return true;
         }
 
-        DayOfWeek now = LocalDate.now().getDayOfWeek();
+        DayOfWeek now = date.getDayOfWeek();
         for (String raw : rawDays) {
             if (raw == null || raw.trim().isEmpty()) {
                 continue;
@@ -1038,18 +1047,23 @@ public final class KothManager {
             candidates = new ArrayList<>(plugin.getCapturePoints().keySet());
         } else {
             candidates = resolveConfiguredZoneIds();
-            if (candidates.isEmpty()) {
+            if (candidates.isEmpty() && mode == ActivationSelectionMode.RANDOM && plugin.getConfig().getStringList("koth.activation.zones").isEmpty()) {
                 candidates = new ArrayList<>(plugin.getCapturePoints().keySet());
             }
         }
 
+        candidates = new ArrayList<>(candidates);
+        candidates.removeIf(id -> plugin.isPointActive(id) || plugin.conquestActive(id)
+            || plugin.territories.assigned(id) || plugin.rollback.busy(id));
         candidates.removeIf(id -> id == null || id.trim().isEmpty() || plugin.getCapturePoint(id) == null);
         if (candidates.isEmpty()) {
             return Collections.emptyList();
         }
 
         int maxZones = plugin.getConfig().getInt("koth.activation.max-zones", 0);
-        if (mode == ActivationSelectionMode.RANDOM) {
+        if (recurring() && candidates.size() > 1 && plugin.getConfig().getBoolean("koth.recurring.prevent-immediate-repeat", true))
+            candidates.remove(previousZone);
+        if (mode == ActivationSelectionMode.RANDOM || recurring() && plugin.getConfig().getBoolean("koth.recurring.randomize-zones", true)) {
             Collections.shuffle(candidates, random);
         }
 

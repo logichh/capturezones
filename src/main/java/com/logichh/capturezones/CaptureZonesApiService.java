@@ -830,6 +830,8 @@ final class CaptureZonesApiService implements CaptureZonesApi {
         out.put("activeCaptures", capturesSnapshot());
         out.put("koth", kothSnapshot());
         out.put("conquests", conquestsSnapshot());
+        out.put("territories", plugin.territories.snapshot());
+        out.put("restoration", plugin.rollback.snapshot());
         out.put("shops", shopsSnapshot());
         out.put("statistics", statisticsSnapshot());
         out.put("globalConfig", globalConfigSnapshot());
@@ -883,6 +885,7 @@ final class CaptureZonesApiService implements CaptureZonesApi {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("zoneId", id);
             row.put("zoneName", point == null ? id : point.getName());
+            row.putAll(kothManager.details(id));
             row.put("holder", state == null ? "" : state.holderName);
             row.put("progressSeconds", state == null ? 0 : state.progressSeconds);
             row.put("captureSeconds", state == null ? 0 : state.captureSeconds);
@@ -890,11 +893,39 @@ final class CaptureZonesApiService implements CaptureZonesApi {
             row.put("progressPercent", state == null ? 0 : state.progressPercent());
             active.add(row);
         }
+        out.put("nextEvent", kothManager.nextEvent());
         out.put("activeZones", active);
         out.put("activeZoneCount", active.size());
         out.put("assignedZones", plugin.getConfig().getStringList("koth.activation.zones"));
         out.put("selectionMode", plugin.getConfig().getString("koth.activation.selection-mode", "ALL"));
         return out;
+    }
+
+    @Override
+    public Map<String, Object> getTerritoriesSnapshot() {
+        return snapshot("territories", plugin.territories::snapshot);
+    }
+
+    @Override
+    public Map<String, Object> getRestorationSnapshot() {
+        return snapshot("restoration", plugin.rollback::snapshot);
+    }
+
+    @Override
+    public Map<String, Object> getValidationSnapshot() {
+        return snapshot("validation", () -> Map.of("issues", plugin.battles.validate(null)));
+    }
+
+    @Override
+    public CaptureZonesActionResult manageTerritory(String operation, String id, String point, boolean confirmed) {
+        return action("territory", () -> CaptureZonesActionResult.ok(plugin.battles.territory(operation, id, point, confirmed)));
+    }
+
+    @Override
+    public CaptureZonesActionResult manageRestoration(String operation, String id, boolean confirmed) {
+        if (("save".equals(operation) || "restore".equals(operation)) && !confirmed)
+            return CaptureZonesActionResult.fail("Explicit confirmation required");
+        return action("restoration", () -> CaptureZonesActionResult.ok(plugin.rollback.command(operation, id)));
     }
 
     private Map<String, Object> conquestsSnapshot() {
@@ -1357,6 +1388,8 @@ final class CaptureZonesApiService implements CaptureZonesApi {
         caps.add("snapshot.active-captures");
         caps.add("snapshot.koth");
         caps.add("snapshot.conquests");
+        Collections.addAll(caps, "snapshot.territories", "snapshot.restoration", "snapshot.validation",
+            "action.territory", "action.restoration");
         caps.add("snapshot.shops");
         caps.add("snapshot.statistics");
         caps.add("snapshot.global-config");

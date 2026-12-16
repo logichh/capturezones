@@ -104,6 +104,8 @@ public class CapturePointInfoWindow {
                 ? html.substring(0, insertAt) + conquestLine + html.substring(insertAt)
                 : html + conquestLine;
         }
+        String territory = plugin.territories.line(point.getId());
+        if (!territory.isEmpty()) html += "<div>" + territory.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</div>";
         return html;
     }
 

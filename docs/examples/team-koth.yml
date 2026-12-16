@@ -1,0 +1,21 @@
+# Merge into config.yml. A scoreboard team uses the town owner type.
+capture-owners:
+  platform: scoreboard
+  allowed: [town]
+  default-owner-type: town
+koth:
+  enabled: true
+  schedule:
+    enabled: false
+  activation:
+    selection-mode: LIST
+    zones: [hill]
+  gameplay:
+    capture-seconds: 180
+    hold-radius-blocks: 5
+    contested-behavior: CONTINUE
+    team-mode: true
+    team-rewards: SPLIT
+    max-duration: 30m
+    empty-timeout: 5m
+    min-participants: 1

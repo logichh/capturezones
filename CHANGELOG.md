@@ -1,5 +1,14 @@
 ## 1.3.0 (unreleased)
 
+- Add optional CHANGES and SNAPSHOT terrain recovery, administrator controls and startup recovery.
+- Group capture points into persistent majority or all-point territories with optional rewards.
+- Add CONTINUE and DECAY to KOTH, team play, timed rotation and participant filters.
+- Add optional leave decay, normal capture CONTINUE and boss bar counts.
+- Replace physical beacon and hill markers with particles. Protect explosion boundaries and apply PvP rules to player projectiles.
+- Match shop item metadata and compensate failed purchases and sales.
+- Add API 1.2.0, placeholders, validation, configuration backups and ordered state writes.
+- Expand Paper builds to 26.3 and experimental 26.4. See docs/1.3.0.md before upgrading.
+
 CaptureZones adopts LSAL 1.0 after 3d20df6. Existing MIT permissions remain intact. Server use, including monetised servers, remains free. See LICENSE for distribution and contribution terms.
 
 # CaptureZones - Change Log

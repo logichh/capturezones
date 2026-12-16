@@ -375,6 +375,9 @@ public class BlueMapProvider implements MapProvider {
                 .append(" ").append(controllingTown);
         }
         html.append("</h3>");
+        String territory = plugin.territories.line(point.getId());
+        if (!territory.isEmpty()) html.append("<p>").append(territory.replace("&", "&amp;")
+            .replace("<", "&lt;").replace(">", "&gt;")).append("</p>");
         
         html.append("<h4 style='margin: 5px 0;'>").append(point.getName()).append("</h4>");
         
@@ -565,7 +568,11 @@ public class BlueMapProvider implements MapProvider {
         }
         try {
             String imageName = "capturezones_skull_" + centerMarkerIconSize;
-            return blueMapAPI.getWebApp().createImage(createSkullImage(centerMarkerIconSize), imageName);
+            String relative = "assets/" + imageName + ".png";
+            java.nio.file.Path file = blueMapAPI.getWebApp().getWebRoot().resolve(relative);
+            java.nio.file.Files.createDirectories(file.getParent());
+            javax.imageio.ImageIO.write(createSkullImage(centerMarkerIconSize), "png", file.toFile());
+            return relative;
         } catch (Exception e) {
             logger.warning("Failed to register BlueMap skull icon: " + e.getMessage());
             if (plugin.getConfig().getBoolean("settings.debug-mode", false)) {
