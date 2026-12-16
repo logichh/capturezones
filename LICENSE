@@ -1,7 +1,108 @@
-Copyright 2026 logichh - @milin001
+Logichh Source-Available License (LSAL)
+Version 1.0
+Copyright © 2026 logichh - @milin001
+LicenseRef-LSAL-1.0
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+All rights reserved except as expressly granted below.
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+1. Definitions
 
-THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+"Holder" means logichh (@milin001) or the legal owner of the applicable
+copyright. "Software" means CaptureZones source, binaries, documentation,
+default configurations and resources offered under this License, excluding
+separately licensed material. "Modified Software" includes adaptations and
+derivative versions. "You" means the individual or organisation exercising
+these rights. The official repository is https://github.com/logichh/capturezones.
+"Written permission" includes verifiable electronic authorisation from the Holder.
+
+2. Permissions
+
+Subject to this License the Holder grants You a free, worldwide, non-exclusive,
+non-transferable, non-sublicensable licence to inspect, download, study, compile,
+install, run, back up and privately modify the Software for Your own use,
+including personal, educational and commercial operations. You may run public,
+private and monetised Minecraft servers and networks, including development,
+staging and recovery environments on owned or rented infrastructure.
+
+Your staff, administrators, contractors and hosting providers may handle copies
+solely on Your behalf for those purposes under equivalent restrictions. You
+remain responsible for their compliance. Hosts may support customer-supplied
+installations. Players may use server functionality without receiving copies.
+
+You may fork within the official repository hosting service as its terms allow,
+and submit patches and contributions to the official repository. This License
+does not limit rights granted independently under the platform's terms.
+You may publish reviews, tutorials, screenshots, configuration examples and
+reasonable illustrative excerpts with attribution. Independently written API
+integrations and extensions may be distributed and sold without bundling the
+Software. You retain rights in Your own original server content, configuration
+changes and data, subject to rights in any underlying Software.
+
+3. Distribution restrictions
+
+Unless expressly allowed above or authorised in writing by the Holder, You may
+not share, redistribute, publish, mirror, sell, rent, sublicense or otherwise
+supply copies or substantial portions of the Software or Modified Software to
+others. This includes unofficial releases, rebranded distributions, public
+build artifacts, JAR downloads, customer-facing installation catalogues,
+commercial bundles and public or private plugin packs. Permission to fork
+does not independently authorise these activities. You may not remove, obscure
+or misrepresent required licensing, copyright or authorship notices.
+
+4. Contributions
+
+By intentionally submitting original work for inclusion in the Software via
+a pull request, patch or designated contribution channel, You grant the Holder
+a perpetual, irrevocable, worldwide, non-exclusive, royalty-free, transferable
+and sublicensable copyright licence to use, reproduce, adapt, display, perform,
+publish, distribute, commercialise and relicense that contribution under any
+terms. You retain ownership of Your original contribution and represent that
+You have authority to grant these rights. The Holder has no obligation to
+accept, maintain, use or pay for contributions. Mere feedback and bug reports
+are not submissions of code for inclusion.
+
+5. Ownership and attribution
+
+Respective owners retain copyright and all other rights. Keep this License
+and required notices in permitted copies, forks and modifications. Identify
+modified versions as unofficial. No trademark rights are granted. Accurate
+compatibility references are permitted. Do not impersonate the project or
+imply endorsement through names, logos, branding or other representations.
+
+6. Other terms and prior versions
+
+The Holder may offer alternative terms, including commercial licences, and
+change terms for future releases. This does not change rights previously
+granted for earlier copies. Third-party components retain their own licences.
+
+7. Termination
+
+Breach automatically terminates Your permissions under this License. Stop using,
+copying, modifying and distributing the affected copies and delete them, except
+where law requires retention. Retained copies may only be used for that legal
+purpose. Only written authorisation from the Holder can reinstate permissions.
+Contribution grants, ownership, restrictions, disclaimers and provisions that
+by nature continue after termination survive termination.
+
+8. Warranty disclaimer
+
+TO THE EXTENT PERMITTED BY LAW THE SOFTWARE IS PROVIDED "AS IS", WITHOUT ANY
+EXPRESS OR IMPLIED WARRANTY, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NON-INFRINGEMENT. THERE IS NO GUARANTEE OF FUNCTIONALITY, SECURITY,
+AVAILABILITY, RELIABILITY OR CONTINUED DEVELOPMENT.
+
+9. Liability
+
+TO THE MAXIMUM EXTENT PERMITTED BY LAW THE AUTHORS, CONTRIBUTORS AND COPYRIGHT
+HOLDERS ARE NOT LIABLE FOR CLAIMS, DAMAGES, LOSSES OR OTHER LIABILITY ARISING
+FROM OR RELATED TO THE SOFTWARE, ITS USE OR OTHER DEALINGS IN IT, WHETHER IN
+CONTRACT, TORT OR OTHERWISE.
+
+10. Reservation of rights
+
+All other rights are reserved. Additional permissions require written consent.
+Nothing limits rights that cannot lawfully be restricted. If any provision is
+unenforceable, the remainder continues to the extent permitted by law. Failure
+to enforce a term does not waive it.
+
+END OF LICENSE

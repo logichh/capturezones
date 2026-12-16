@@ -10,6 +10,13 @@
     <name>CaptureZones</name>
     <description>A plugin that adds capturable zones with optional map integrations</description>
 
+    <licenses>
+        <license>
+            <name>Logichh Source-Available License 1.0</name>
+            <url>https://github.com/logichh/capturezones/blob/main/LICENSE</url>
+        </license>
+    </licenses>
+
     <properties>
         <java.version>21</java.version>
         <paper.version>1.21-R0.1-SNAPSHOT</paper.version>
@@ -161,6 +168,16 @@
     <build>
         <defaultGoal>clean package</defaultGoal>
         <resources>
+            <resource>
+                <directory>.</directory>
+                <targetPath>META-INF</targetPath>
+                <filtering>false</filtering>
+                <includes>
+                    <include>LICENSE</include>
+                    <include>LICENSES/**</include>
+                    <include>THIRD-PARTY-NOTICES.md</include>
+                </includes>
+            </resource>
             <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>

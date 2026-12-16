@@ -1,6 +1,8 @@
 ![Preview](https://i.ibb.co/Dg6mThbQ/minecraft-title-minecraft.png)
 # CaptureZones
 
+Source-available under [LSAL 1.0](LICENSE) from the licensing transition after 3d20df6. Public and monetised servers, internal changes and independent integrations are welcome. Redistribution of plugin copies requires permission except where expressly allowed. [Earlier rights and component notices](THIRD-PARTY-NOTICES.md) · [Contributing](CONTRIBUTING.md)
+
 CaptureZones adds configurable capture-zone gameplay to Minecraft servers:
 
 - Circle and cuboid zones
