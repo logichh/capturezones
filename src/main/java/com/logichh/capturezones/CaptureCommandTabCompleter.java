@@ -27,6 +27,7 @@ public class CaptureCommandTabCompleter implements TabCompleter {
         if (args.length == 1) {
             ArrayList<String> subCommands = new ArrayList<>();
             subCommands.add("help");
+            subCommands.add("territory");
             subCommands.add("list");
             subCommands.add("info");
             subCommands.add("capture");
@@ -44,6 +45,8 @@ public class CaptureCommandTabCompleter implements TabCompleter {
         }
 
         switch (args[0].toLowerCase()) {
+            case "territory":
+                return filterCompletions(args.length == 2 ? List.of("list", "info") : plugin.battles.ids(), args[args.length - 1]);
             case "info":
                 if (args.length == 2) {
                     return filterCompletions(new ArrayList<>(plugin.getCapturePoints().keySet()), args[1]);
@@ -92,6 +95,8 @@ public class CaptureCommandTabCompleter implements TabCompleter {
         if (args.length == 2) {
             List<String> adminSubcommands = new ArrayList<>();
             adminSubcommands.add("help");
+            for (String key : List.of("validate", "snapshot", "rollback", "territory"))
+                if (PermissionNode.has(player, "admin." + key)) adminSubcommands.add(key);
             if (PermissionNode.has(player, "admin.create")) {
                 adminSubcommands.add("create");
                 adminSubcommands.add("createcuboid");
@@ -140,6 +145,18 @@ public class CaptureCommandTabCompleter implements TabCompleter {
 
         String adminSubcommand = args[1].toLowerCase();
         switch (adminSubcommand) {
+            case "territory", "snapshot", "rollback", "validate": {
+                if (!PermissionNode.has(player, "admin." + adminSubcommand)) return List.of();
+                List<String> options = new ArrayList<>(plugin.getCapturePoints().keySet());
+                if (args.length == 3) {
+                    if (adminSubcommand.equals("snapshot")) options = List.of("save", "info");
+                    if (adminSubcommand.equals("rollback")) options.addAll(List.of("status", "preview", "pause", "resume"));
+                    if (adminSubcommand.equals("territory")) options = List.of("create", "add", "remove", "delete", "reset");
+                } else if (args.length == 4 && adminSubcommand.equals("territory")) options = plugin.battles.ids();
+                else if (args.length > 4 && !List.of("add", "remove").contains(args[2])) options = List.of("confirm");
+                else if (args.length == 4 && adminSubcommand.equals("rollback") && plugin.getCapturePoint(args[2]) != null) options = List.of("confirm");
+                return filterCompletions(options, args[args.length - 1]);
+            }
             case "create":
                 if (!PermissionNode.has(player, "admin.create")) {
                     break;
@@ -264,7 +281,7 @@ public class CaptureCommandTabCompleter implements TabCompleter {
                     break;
                 }
                 if (args.length == 3) {
-                    return filterCompletions(List.of("start", "stop", "status", "assign", "unassign", "zones"), args[2]);
+                    return filterCompletions(List.of("start", "stop", "status", "assign", "unassign", "zones", "pause", "resume", "next"), args[2]);
                 }
                 if (args.length >= 4 && "start".equalsIgnoreCase(args[2])) {
                     return filterCompletions(getAssignedKothZoneCompletions(), args[args.length - 1]);

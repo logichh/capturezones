@@ -396,6 +396,8 @@ public class HologramManager {
         values.put("{koth_status}", resolveKothStatusText(kothState));
         values.put("{koth_holder}", resolveKothHolderText(kothState));
         values.put("{koth_progress}", String.valueOf(kothState != null ? kothState.progressPercent() : 0));
+        values.put("{territory}", plugin.territories.line(point.getId()));
+        values.put("{rollback_status}", plugin.rollback.status(point.getId()));
         values.put("{koth_time_left}", formatTime(kothState != null ? kothState.remainingSeconds() : 0));
         return values;
     }

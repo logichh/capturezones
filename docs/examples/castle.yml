@@ -1,0 +1,25 @@
+# Merge into config.yml. Create the three points first.
+territories:
+  enabled: true
+  groups:
+    castle:
+      display-name: Castle
+      points: [courtyard, gatehouse, throne_room]
+      required-points: 3
+      hold-duration: 60s
+      lose-control-on-point-loss: true
+      bossbar: true
+      actionbar: false
+      rewards:
+        individual-point-rewards: false
+        territory-rewards: true
+        cooldown: 1h
+        interval: 0s
+        money: 300
+        items: [EMERALD]
+        permissions: []
+        command-rewards:
+          enabled: false
+          recipient: ONLINE_OWNER
+          execution: CONSOLE
+          commands: ["give %player% diamond 1"]

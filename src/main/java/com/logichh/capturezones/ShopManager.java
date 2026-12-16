@@ -182,6 +182,7 @@ public class ShopManager {
     }
 
     public boolean processBuy(Player player, String zoneId, int slot, int quantity) {
+        if (quantity <= 0) return false;
         ShopEconomyAdapter economy = plugin.getOrCreateShopEconomyAdapter();
         if (economy == null || !economy.isAvailable()) {
             player.sendMessage(Messages.get("errors.shop.no-account"));
@@ -200,6 +201,7 @@ public class ShopManager {
             return false;
         }
         double totalCost = item.getEffectiveBuyPrice() * quantity;
+        if (!Double.isFinite(totalCost) || totalCost < 0) return false;
         ItemStack itemStack = createPurchaseItem(item, quantity);
         if (!canFit(player.getInventory(), itemStack, quantity)) {
             player.sendMessage(Messages.get("errors.shop.inventory-full"));
@@ -217,13 +219,28 @@ public class ShopManager {
                 )));
                 return false;
             }
+            ItemStack[] before = snapshot(player.getInventory());
             if (!economy.withdraw(player, totalCost, "Shop purchase")) {
                 player.sendMessage(Messages.get("errors.shop.transaction-failed"));
                 return false;
             }
-            Map<Integer, ItemStack> leftovers = player.getInventory().addItem(itemStack);
-            if (!leftovers.isEmpty()) {
-                economy.deposit(player, totalCost, "Shop purchase refund");
+            boolean delivered = false;
+            try {
+                delivered = player.getInventory().addItem(itemStack).isEmpty();
+            } finally {
+                if (!delivered) {
+                    player.getInventory().setStorageContents(before);
+                    try {
+                        if (!economy.deposit(player, totalCost, "Shop purchase refund")) {
+                            throw new IllegalStateException("Provider rejected refund");
+                        }
+                    } catch (Exception failure) {
+                        plugin.getLogger().severe("Manual refund required for " + player.getUniqueId()
+                            + " in " + zoneId + " amount " + totalCost + ": " + failure);
+                    }
+                }
+            }
+            if (!delivered) {
                 player.sendMessage(Messages.get("errors.shop.inventory-full"));
                 return false;
             }
@@ -253,6 +270,7 @@ public class ShopManager {
     }
 
     public boolean processSell(Player player, String zoneId, int slot, int quantity) {
+        if (quantity <= 0) return false;
         ShopEconomyAdapter economy = plugin.getOrCreateShopEconomyAdapter();
         if (economy == null || !economy.isAvailable()) {
             player.sendMessage(Messages.get("errors.shop.no-account"));
@@ -266,10 +284,10 @@ public class ShopManager {
             player.sendMessage(Messages.get("errors.shop.not-sellable"));
             return false;
         }
-        ItemStack checkStack = new ItemStack(item.getMaterial());
+        ItemStack checkStack = createPurchaseItem(item, 1);
         int playerAmount = 0;
         for (ItemStack invItem : player.getInventory().getStorageContents()) {
-            if (invItem != null && invItem.getType() == item.getMaterial()) {
+            if (invItem != null && invItem.isSimilar(checkStack)) {
                 playerAmount += invItem.getAmount();
             }
         }
@@ -279,28 +297,37 @@ public class ShopManager {
             return false;
         }
         double totalEarnings = item.getEffectiveSellPrice() * quantity;
+        if (!Double.isFinite(totalEarnings) || totalEarnings < 0) return false;
         
         try {
             if (!economy.hasAccount(player)) {
                 player.sendMessage(Messages.get("errors.shop.no-account"));
                 return false;
             }
-            int remaining = quantity;
-            ItemStack[] storage = player.getInventory().getStorageContents();
-            for (int i = 0; i < storage.length && remaining > 0; i++) {
-                ItemStack invItem = storage[i];
-                if (invItem != null && invItem.getType() == item.getMaterial()) {
-                    int removeAmount = Math.min(remaining, invItem.getAmount());
-                    int newAmount = invItem.getAmount() - removeAmount;
-                    if (newAmount <= 0) {
-                        player.getInventory().setItem(i, null);
-                    } else {
-                        invItem.setAmount(newAmount);
+            ItemStack[] before = snapshot(player.getInventory());
+            boolean paid = false;
+            try {
+                int remaining = quantity;
+                ItemStack[] storage = player.getInventory().getStorageContents();
+                for (int i = 0; i < storage.length && remaining > 0; i++) {
+                    ItemStack invItem = storage[i];
+                    if (invItem != null && invItem.isSimilar(checkStack)) {
+                        int removeAmount = Math.min(remaining, invItem.getAmount());
+                        int newAmount = invItem.getAmount() - removeAmount;
+                        if (newAmount <= 0) {
+                            player.getInventory().setItem(i, null);
+                        } else {
+                            invItem.setAmount(newAmount);
+                            player.getInventory().setItem(i, invItem);
+                        }
+                        remaining -= removeAmount;
                     }
-                    remaining -= removeAmount;
                 }
+                paid = remaining == 0 && economy.deposit(player, totalEarnings, "Shop sale");
+            } finally {
+                if (!paid) player.getInventory().setStorageContents(before);
             }
-            if (!economy.deposit(player, totalEarnings, "Shop sale")) {
+            if (!paid) {
                 player.sendMessage(Messages.get("errors.shop.transaction-failed"));
                 return false;
             }
@@ -371,6 +398,11 @@ public class ShopManager {
     
     public DynamicPricing getPricingEngine(String zoneId) {
         return pricingEngines.get(zoneId);
+    }
+
+    private static ItemStack[] snapshot(org.bukkit.inventory.PlayerInventory inventory) {
+        return java.util.Arrays.stream(inventory.getStorageContents())
+            .map(stack -> stack == null ? null : stack.clone()).toArray(ItemStack[]::new);
     }
 
     private boolean canFit(Inventory inventory, ItemStack stack, int quantity) {

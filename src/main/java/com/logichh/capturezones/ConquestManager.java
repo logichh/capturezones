@@ -52,6 +52,7 @@ public final class ConquestManager {
             saveState();
             activeMatches.removeAll();
         }
+        plugin.stateWriter.flush();
         restoreState();
         startTickTask();
         startActionBarTask();
@@ -97,6 +98,11 @@ public final class ConquestManager {
         return activeMatches.profiles();
     }
 
+    private boolean unavailable(String id) {
+        return plugin.isKothZoneActive(id) || plugin.getKothManager().isZoneManaged(id)
+            || plugin.territories.assigned(id);
+    }
+
     public boolean isZoneManaged(String zoneId) {
         if (!isEnabled() || blank(zoneId)) {
             return false;
@@ -124,6 +130,10 @@ public final class ConquestManager {
         List<String> zoneIds = resolveProfileZones(profile);
         if (zoneIds.isEmpty()) {
             return fail("Conquest profile '" + profile + "' has no valid zones.");
+        }
+        for (String id : zoneIds) {
+            if (unavailable(id) || plugin.isPointActive(id) || plugin.rollback.busy(id))
+                return fail("Unavailable or conflicting zone: " + id);
         }
         List<CaptureOwner> teams = resolveProfileTeams(profile);
         int minTeams = Math.max(2, plugin.getConfig().getInt("conquest.profiles." + profile + ".min-teams", 2));
@@ -161,8 +171,11 @@ public final class ConquestManager {
         }
 
         for (String zoneId : zoneIds) {
-            if (plugin.isPointActive(zoneId)) {
-                plugin.stopCapture(zoneId, "Conquest started for this zone");
+            if (!plugin.rollback.begin(plugin.getCapturePoint(zoneId), "conquest")) {
+                activeMatches.remove(profile);
+                finishStop(match, "Arena unavailable", false);
+                saveState();
+                return fail("Restoration unavailable for " + zoneId);
             }
             plugin.refreshPointVisuals(zoneId);
         }
@@ -219,6 +232,8 @@ public final class ConquestManager {
 
     private void finishStop(ActiveConquestMatch match, String reason, boolean announce) {
         for (String zoneId : match.getZoneIds()) {
+            if (plugin.isPointActive(zoneId)) plugin.stopCapture(zoneId, reason);
+            plugin.rollback.end(zoneId, "conquest-ended");
             plugin.refreshPointVisuals(zoneId);
         }
         if (announce) {
@@ -537,26 +552,14 @@ public final class ConquestManager {
         return profile.toLowerCase(Locale.ROOT).replace(' ', '_');
     }
 
+    private String lastSaved;
+
     private void saveState() {
-        if (!plugin.getConfig().getBoolean("conquest.persist-active-matches", true)) {
-            return;
-        }
-        try {
-            if (!plugin.getDataFolder().exists() && !plugin.getDataFolder().mkdirs()) {
-                plugin.getLogger().warning("Could not create the plugin folder for conquest state.");
-                return;
-            }
-            YamlConfiguration data = encodeState(activeMatches.values());
-            File temporary = new File(plugin.getDataFolder(), stateFile.getName() + ".tmp");
-            data.save(temporary);
-            try {
-                Files.move(temporary.toPath(), stateFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException ignored) {
-                Files.move(temporary.toPath(), stateFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException exception) {
-            plugin.getLogger().warning("Could not save conquest state: " + exception.getMessage());
-        }
+        if (!plugin.getConfig().getBoolean("conquest.persist-active-matches", true)) return;
+        String data = encodeState(activeMatches.values()).saveToString();
+        if (data.equals(lastSaved)) return;
+        lastSaved = data;
+        plugin.stateWriter.save(stateFile.toPath(), data, plugin.getLogger());
     }
 
     private void restoreState() {
@@ -564,7 +567,8 @@ public final class ConquestManager {
             return;
         }
         try {
-            YamlConfiguration data = YamlConfiguration.loadConfiguration(stateFile);
+            YamlConfiguration data = new YamlConfiguration();
+            data.load(stateFile);
             List<RestoredMatch> restored = decodeState(data);
             restored.sort(Comparator.comparingLong(entry -> entry.startedAt));
             int maxMatches = isConcurrentMatchesAllowed()
@@ -695,7 +699,7 @@ public final class ConquestManager {
         for (CaptureOwner owner : configuredTeams) {
             configuredKeys.add(ActiveConquestMatch.ownerKey(owner));
         }
-        if (!sameIgnoreCase(configuredZones, entry.zones)
+        if (entry.zones.stream().anyMatch(this::unavailable) || !sameIgnoreCase(configuredZones, entry.zones)
             || !configuredKeys.equals(entry.owners.keySet())
             || findZoneConflict(entry.zones) != null) {
             plugin.getLogger().warning("Skipped saved conquest '" + entry.profile + "' because its profile changed or its zones conflict.");

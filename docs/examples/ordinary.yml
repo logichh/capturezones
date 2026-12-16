@@ -1,0 +1,14 @@
+# Merge into an existing zone file for a conventional 15-minute capture.
+capture:
+  preparation:
+    duration: 1
+  capture:
+    duration: 15
+capture-conditions:
+  contested:
+    enabled: true
+    progress-policy: PAUSE
+  leave-decay:
+    enabled: false
+rollback:
+  enabled: false

@@ -13,6 +13,8 @@ import java.util.Map;
 public final class CaptureZonesPlaceholderExpansion extends PlaceholderExpansion {
 
     private static final List<String> ZONE_FIELD_SUFFIXES = Arrays.asList(
+        "rollback_status", "rollback_progress", "rollback_remaining",
+        "koth_holder", "koth_team", "koth_contested", "attackers", "defenders",
         "capturing_owner_type",
         "capturing_owner",
         "owner_type",
@@ -90,6 +92,16 @@ public final class CaptureZonesPlaceholderExpansion extends PlaceholderExpansion
         }
         String normalized = raw.toLowerCase(Locale.ROOT);
 
+        if (normalized.startsWith("territory_")) {
+            int last = raw.lastIndexOf('_');
+            if (last <= 10) return "";
+            Object group = plugin.territories.snapshot().get(raw.substring(10, last));
+            if (group instanceof Map<?, ?> values) {
+                Object value = values.get(normalized.substring(last + 1));
+                return value == null ? "" : value.toString();
+            }
+            return "";
+        }
         switch (normalized) {
             case "total_zones":
                 return String.valueOf(plugin.getCapturePoints().size());
@@ -221,6 +233,14 @@ public final class CaptureZonesPlaceholderExpansion extends PlaceholderExpansion
 
     private String resolveFieldValue(CapturePoint point, CaptureSession session, String field) {
         String normalizedField = normalizeField(field);
+        if (point != null) {
+            if (normalizedField.startsWith("rollback_")) return String.valueOf(
+                plugin.rollback.details(point.getId()).getOrDefault(normalizedField.substring(9), ""));
+            if (normalizedField.startsWith("koth_")) return String.valueOf(
+                plugin.getKothManager().details(point.getId()).getOrDefault(normalizedField.substring(5), ""));
+            if ("attackers".equals(normalizedField) || "defenders".equals(normalizedField))
+                return String.valueOf(plugin.participants(point, normalizedField.equals("attackers")));
+        }
         switch (normalizedField) {
             case "zone_id":
                 return point != null ? point.getId() : "none";

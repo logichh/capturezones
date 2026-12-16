@@ -221,9 +221,9 @@ public class CapturePoint {
             double x = target.getX();
             double y = target.getY();
             double z = target.getZ();
-            return x >= this.cuboidMinX - extraBlocks && x <= this.cuboidMaxX + 1 + extraBlocks
-                && z >= this.cuboidMinZ - extraBlocks && z <= this.cuboidMaxZ + 1 + extraBlocks
-                && y >= this.cuboidMinY && y <= this.cuboidMaxY + 1;
+            return x >= this.cuboidMinX - extraBlocks && x < this.cuboidMaxX + 1 + extraBlocks
+                && z >= this.cuboidMinZ - extraBlocks && z < this.cuboidMaxZ + 1 + extraBlocks
+                && y >= this.cuboidMinY && y < this.cuboidMaxY + 1;
         }
 
         double radiusBlocks = (Math.max(1, this.chunkRadius) + Math.max(0, extraChunkRadius)) * 16.0;

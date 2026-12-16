@@ -715,15 +715,14 @@ public final class DataMigrationManager {
             return;
         }
         if (!backupFile.getParentFile().exists() && !backupFile.getParentFile().mkdirs()) {
-            logger.warning("Failed to create backup folder: " + backupFile.getParent());
-            return;
+            throw new IllegalStateException("Cannot back up " + sourceFile);
         }
 
         try {
             Files.copy(sourcePath, backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             logger.info("Migration backup created: " + backupFile.getPath());
         } catch (IOException e) {
-            logger.warning("Failed to create migration backup for " + sourceFile.getName() + ": " + e.getMessage());
+            throw new IllegalStateException("Migration backup failed for " + sourceFile, e);
         }
     }
 }

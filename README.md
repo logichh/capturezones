@@ -7,7 +7,9 @@ CaptureZones adds configurable capture-zone gameplay to Minecraft servers:
 
 - Circle and cuboid zones
 - Per-zone rules and rewards
-- Optional KOTH mode
+- Individual and team KOTH with recurring events
+- Persistent territories made up of multiple capture points
+- Delayed battlefield repairs and optional WorldEdit snapshots
 - Reinforcements, shops, statistics, holograms, map integrations
 - Towny-aware or standalone ownership modes
 
@@ -20,29 +22,17 @@ This README is intentionally short. Full documentation lives in the wiki.
 3. Edit `plugins/CaptureZones/config.yml`.
 4. Use `/cap help` in game.
 
-## Full documentation
+## Documentation
 
-Wiki:
-- [Wiki Home](https://github.com/logichh/townycapturezones/wiki)
-- [Installation](https://github.com/logichh/townycapturezones/wiki#installation)
-- [Command Reference](https://github.com/logichh/townycapturezones/wiki#command-reference)
-- [Permission Reference](https://github.com/logichh/townycapturezones/wiki#command-reference)
-- [Global Config Reference](https://github.com/logichh/townycapturezones/wiki#global-configuration-reference-configyml)
-- [Per-Zone Config Reference](https://github.com/logichh/townycapturezones/wiki#global-configuration-reference-configyml)
-- [Setup Guides](https://github.com/logichh/townycapturezones/wiki#global-configuration-reference-configyml)
-- [KOTH Mechanics](https://github.com/logichh/townycapturezones/wiki#global-configuration-reference-configyml)
-- [Shops](https://github.com/logichh/townycapturezones/wiki#global-configuration-reference-configyml)
-- [Discord](https://github.com/logichh/townycapturezones/wiki#discord-webhooks)
-- [PlaceholderAPI](https://github.com/logichh/townycapturezones/wiki#discord-webhooks)
-- [Repair and Migration](https://github.com/logichh/townycapturezones/wiki#discord-webhooks)
-- [Troubleshooting](https://github.com/logichh/townycapturezones/wiki#discord-webhooks)
-
-GitHub wiki:
-- https://github.com/logichh/capturezones/wiki
+- [1.3.0 upgrade, arena setup, commands and recovery](docs/1.3.0.md)
+- [Five configuration examples](docs/examples)
+- [Test results and release limits](docs/VERIFICATION.md)
+- [Project wiki](https://github.com/logichh/capturezones/wiki)
+- [Licence and distribution](LICENSE)
 
 ## Requirements
 
-- Paper, Purpur, or Leaf 1.21.x through 26.2
+- Paper, Purpur, or Leaf 1.21.x through 26.3. Paper 26.4 is experimental. See test results for exact coverage.
 - Java 21 for Minecraft 1.21.x
 - Java 25 for Minecraft 26.1 and newer
 
@@ -55,7 +45,9 @@ Optional integrations:
 - BlueMap
 - PlaceholderAPI
 - MythicMobs
-- WorldGuard
+- WorldGuard for region PvP checks
+- WorldEdit for saved arena layouts
+- Pl3xMap
 
 ## Concurrent conquests
 
@@ -103,7 +95,7 @@ CaptureZones now registers a Bukkit service for addon plugins:
 - Service interface: `com.logichh.capturezones.api.CaptureZonesApi`
 - Result type: `com.logichh.capturezones.api.CaptureZonesActionResult`
 - API version constant: `CaptureZonesApi.API_VERSION`
-- Current API version: `1.1.0`
+- Current API version: `1.2.0`
 
 ### Resolve the service from another plugin
 
@@ -140,7 +132,7 @@ api.stopAllConquests("Server maintenance", true);
 mvn clean package
 ```
 
-Compatibility compile profiles are available for `paper-1.21.11`, `paper-26.1`, and `paper-26.2`.
+Compatibility compile profiles are available for `paper-1.21.11`, `paper-26.1`, `paper-26.2`, `paper-26.3`, and `paper-26.4`.
 
 ## Support
 

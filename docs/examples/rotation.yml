@@ -1,0 +1,20 @@
+# Merge into config.yml. The recurring timer takes precedence over fixed times.
+koth:
+  enabled: true
+  schedule:
+    enabled: false
+  activation:
+    selection-mode: RANDOM
+    zones: [hill, fort]
+    max-zones: 1
+  recurring:
+    enabled: true
+    interval: 1h
+    downtime: 10m
+    randomize-zones: true
+    prevent-immediate-repeat: true
+    countdown-seconds: 30
+  gameplay:
+    max-duration: 30m
+    contested-behavior: DECAY
+    decay-seconds: 1

@@ -259,7 +259,7 @@ implements Listener {
         if (this.hasAnyCapturingOwnerPlayerInZone(session)) {
             return false;
         }
-        return session.isInPreparationPhase() || !this.plugin.isGraceTimerEnabled(pointId);
+        return session.isInPreparationPhase() || (!plugin.leaveDecay(pointId) && !plugin.isGraceTimerEnabled(pointId));
     }
 
     private boolean hasAnyCapturingOwnerPlayerInZone(CaptureSession session) {
@@ -276,8 +276,8 @@ implements Listener {
             return false;
         }
 
-        for (Player online : center.getWorld().getPlayers()) {
-            if (online == null || !online.isOnline() || online.isDead()) {
+        for (Player online : plugin.nearby(point)) {
+            if (!plugin.eligible(online, false)) {
                 continue;
             }
             if (!this.plugin.isWithinZone(point, online.getLocation())) {

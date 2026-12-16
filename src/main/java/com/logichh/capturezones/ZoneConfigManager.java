@@ -732,12 +732,12 @@ public class ZoneConfigManager {
         }
 
         if ("capture-conditions.contested.progress-policy".equals(path)) {
-            if ("pause".equalsIgnoreCase(normalized)
+            if ("pause".equalsIgnoreCase(normalized) || "continue".equalsIgnoreCase(normalized)
                 || "decay".equalsIgnoreCase(normalized)
                 || "rollback".equalsIgnoreCase(normalized)) {
                 return normalized.toUpperCase(Locale.ROOT);
             }
-            warnRejectedValue(zoneId, path, candidate, "expected one of: PAUSE, DECAY, ROLLBACK");
+            warnRejectedValue(zoneId, path, candidate, "expected one of: PAUSE, CONTINUE, DECAY, ROLLBACK");
             return null;
         }
 

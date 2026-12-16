@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface CaptureZonesApi {
-    String API_VERSION = "1.1.0";
+    String API_VERSION = "1.2.0";
 
     String getApiVersion();
 
@@ -25,6 +25,16 @@ public interface CaptureZonesApi {
     Map<String, Object> getKothSnapshot();
 
     Map<String, Object> getConquestsSnapshot();
+
+    default Map<String, Object> getTerritoriesSnapshot() { return Map.of(); }
+    default Map<String, Object> getRestorationSnapshot() { return Map.of(); }
+    default Map<String, Object> getValidationSnapshot() { return Map.of(); }
+    default CaptureZonesActionResult manageTerritory(String action, String id, String point, boolean confirmed) {
+        return CaptureZonesActionResult.fail("Territories unavailable");
+    }
+    default CaptureZonesActionResult manageRestoration(String action, String id, boolean confirmed) {
+        return CaptureZonesActionResult.fail("Restoration unavailable");
+    }
 
     Map<String, Object> getShopsSnapshot();
 

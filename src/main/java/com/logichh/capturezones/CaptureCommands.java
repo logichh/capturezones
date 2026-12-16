@@ -54,6 +54,9 @@ public class CaptureCommands implements CommandExecutor {
         Player player = sender instanceof Player ? (Player)sender : null;
 
         switch (subCommand) {
+            case "territory":
+                plugin.battles.show(sender, args);
+                return true;
             case "help":
                 sendHelp(sender);
                 return true;
@@ -167,6 +170,8 @@ public class CaptureCommands implements CommandExecutor {
         String adminSubcommand = args[1].toLowerCase();
         String[] shiftedArgs = Arrays.copyOfRange(args, 1, args.length);
         switch (adminSubcommand) {
+            case "territory", "rollback", "snapshot", "validate":
+                return plugin.battles.admin(sender, shiftedArgs);
             case "create":
                 if (!PermissionNode.has(sender, "admin.create")) {
                     sender.sendMessage(Messages.get("errors.no-permission"));
@@ -434,6 +439,7 @@ public class CaptureCommands implements CommandExecutor {
     }
 
     private void sendHelp(CommandSender sender) {
+        sender.sendMessage(Messages.get("messages.battle.help"));
         sender.sendMessage(Messages.get("help.main.header"));
         sender.sendMessage(Messages.get("help.main.help"));
         sender.sendMessage(Messages.get("help.main.list"));
@@ -454,6 +460,7 @@ public class CaptureCommands implements CommandExecutor {
     }
 
     private void sendAdminHelp(CommandSender sender) {
+        sender.sendMessage(Messages.get("messages.battle.admin"));
         sender.sendMessage(Messages.get("help.admin.header"));
         sender.sendMessage(Messages.get("help.admin.help"));
         sender.sendMessage(Messages.get("help.admin.create"));
@@ -490,6 +497,10 @@ public class CaptureCommands implements CommandExecutor {
 
         String subcommand = args[1].toLowerCase();
         switch (subcommand) {
+            case "pause", "resume", "next":
+                if (!subcommand.equals("next")) kothManager.pause(subcommand.equals("pause"));
+                sender.sendMessage(kothManager.nextEvent());
+                return;
             case "start":
                 if (!kothManager.isEnabled()) {
                     sender.sendMessage(Messages.get("errors.koth-disabled"));
@@ -525,17 +536,12 @@ public class CaptureCommands implements CommandExecutor {
 
     private void handleAdminKothStart(CommandSender sender, String[] args, KothManager kothManager) {
         List<String> assignedZoneIds = getConfiguredAssignedKothZoneIds();
-        if (assignedZoneIds.isEmpty()) {
-            sender.sendMessage(Messages.get("errors.koth-no-assigned-zones"));
+        if (args.length <= 2) {
+            sender.sendMessage(Messages.get(kothManager.startConfiguredEvent() ? "admin.koth.started-configured" : "errors.koth-start-failed"));
             return;
         }
-
-        if (args.length <= 2) {
-            if (kothManager.startEventForZones(assignedZoneIds, true)) {
-                sender.sendMessage(Messages.get("admin.koth.started-configured"));
-            } else {
-                sender.sendMessage(Messages.get("errors.koth-start-failed"));
-            }
+        if (assignedZoneIds.isEmpty()) {
+            sender.sendMessage(Messages.get("errors.koth-no-assigned-zones"));
             return;
         }
 

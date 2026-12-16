@@ -1,0 +1,14 @@
+# Merge into zones/hill_config.yml. Keep protection on outside the event.
+capture:
+  capture:
+    allow-block-break: true
+    allow-block-place: true
+    allow-explosions: true
+rollback:
+  enabled: true
+  mode: CHANGES
+  delay: 5m
+  cooldown-after-restore: 30s
+  blocks-per-tick: 100
+# For a dedicated WorldEdit arena use mode SNAPSHOT, then save a layout.
+# A circle also needs min-y and max-y under rollback.

@@ -92,6 +92,7 @@ public class DiscordWebhook {
             alertToggles.put("first-capture-bonus", alerts.getBoolean("first-capture-bonus", true));
             alertToggles.put("player-death", alerts.getBoolean("player-death", true));
             alertToggles.put("koth-activated", alerts.getBoolean("koth-activated", true));
+            alertToggles.put("territory", alerts.getBoolean("territory", true));
             alertToggles.put("koth-stopped", alerts.getBoolean("koth-stopped", true));
             alertToggles.put("koth-captured", alerts.getBoolean("koth-captured", true));
             alertToggles.put("new-records", alerts.getBoolean("new-records", false));
@@ -447,6 +448,11 @@ public class DiscordWebhook {
                 "radius", radius
             )));
         }
+    }
+
+    void territory(String id, String message) {
+        if (isAlertEnabled("territory") && !isRateLimited("territory:" + id))
+            sendPlainText(org.bukkit.ChatColor.stripColor(plugin.colorize(message)));
     }
 
     public void sendKothStopped(String zoneId, String zoneName, String reason) {
