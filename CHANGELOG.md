@@ -1,17 +1,63 @@
-## 1.3.0 (unreleased)
-
-- Add optional CHANGES and SNAPSHOT terrain recovery, administrator controls and startup recovery.
-- Group capture points into persistent majority or all-point territories with optional rewards.
-- Add CONTINUE and DECAY to KOTH, team play, timed rotation and participant filters.
-- Add optional leave decay, normal capture CONTINUE and boss bar counts.
-- Replace physical beacon and hill markers with particles. Protect explosion boundaries and apply PvP rules to player projectiles.
-- Match shop item metadata and compensate failed purchases and sales.
-- Add API 1.2.0, placeholders, validation, configuration backups and ordered state writes.
-- Expand Paper builds to 26.3 and experimental 26.4. See docs/1.3.0.md before upgrading.
-
-CaptureZones adopts LSAL 1.0 after 3d20df6. Existing MIT permissions remain intact. Server use, including monetised servers, remains free. See LICENSE for distribution and contribution terms.
-
 # CaptureZones - Change Log
+
+## Version 1.3.0 - [2026-12-16]
+
+Read [docs/1.3.0.md](docs/1.3.0.md) before upgrading. Every new feature is off by default, so an upgraded server behaves like 1.2.0 until you turn something on.
+
+### Added
+
+- **Battlefield repair.** Zones can repair themselves after a battle ends, after a configurable delay.
+  - `CHANGES` mode records every block broken, placed, burned, flooded or blown up and puts the originals back. Chest contents are restored too.
+  - `SNAPSHOT` mode restores a saved WorldEdit copy of a dedicated arena.
+  - Repairs run a few blocks per tick so the server does not lag, and they resume after a restart or crash.
+  - If saved repair data does not match the world, the zone is locked and the log explains why, instead of placing blocks in the wrong spot.
+- **Territories.** Group several capture points into one territory, such as a castle with a courtyard, gatehouse and throne room.
+  - Control needs all points or a set number of them, held for a set time.
+  - Territories can pay their own money, item, permission and command rewards.
+- **KOTH improvements.**
+  - Team KOTH for towns, nations and scoreboard teams, with `SPLIT`, `EACH` or `HOLDER` rewards.
+  - Recurring KOTH that starts every interval on a random or listed hill, with downtime and a countdown.
+  - New contested modes: `CONTINUE` (the current holder keeps earning) and `DECAY` (progress drains).
+  - Maximum event length, empty timeout and minimum participant count.
+  - `/cap admin koth pause|resume|next`.
+- **Capture improvements.**
+  - `CONTINUE` contested policy for normal captures.
+  - Leave decay: progress drains while nobody from the capturing side is inside.
+  - The boss bar can show attacker and defender counts.
+  - Creative and spectator players can no longer capture unless allowed.
+- **Admin tools.**
+  - `/cap admin validate [zone]` checks config.yml and every zone file, and says exactly which key to fix.
+  - `/cap admin territory`, `/cap admin rollback` and `/cap admin snapshot`, each with its own permission. Destructive actions need `confirm`.
+  - `/cap territory list|info` for players.
+- **PlaceholderAPI** fields for repair progress, the KOTH holder and team, contested state, attacker and defender counts, and territories.
+- **API 1.2.0**: add-ons can read territories, repairs and validation results, and manage territories and repairs. Add-ons built for 1.1.0 keep working.
+- Five ready-to-merge examples in [docs/examples](docs/examples): an ordinary zone, an arena, a castle territory, team KOTH and KOTH rotation.
+
+### Changed
+
+- Zones and KOTH hills are shown with particles instead of physical beacon and marker blocks.
+- Before the migration changes a file, it saves a copy in `backups/<version>/`. If the copy fails, the file is left alone.
+- Plugin data is written to a temporary file first and then swapped in, so a crash cannot leave a half-written file.
+- Builds now cover Paper 26.3 and, experimentally, 26.4.
+- WorldEdit and WorldGuard are optional soft dependencies. PlaceholderAPI, Towny, MythicMobs, Gson and Pl3xMap are updated.
+
+### Fixed
+
+- Explosions no longer break blocks across a protected zone's edge.
+- PvP rules now apply to arrows, tridents and other projectiles, not only to melee.
+- Shops compare the full item, so renamed or enchanted copies are no longer accepted as plain items.
+- If the economy rejects a shop payment, the purchase or sale is reversed, so the player keeps their items or money.
+
+### Compatibility notes
+
+- Supported: Paper, Purpur and Leaf 1.21.x through 26.3. Paper 26.4 is experimental. Use Java 21 for 1.21.x and Java 25 for 26.1 or newer.
+- Remove any old beacon or hill marker blocks left in the world by earlier versions.
+- `SNAPSHOT` repairs need WorldEdit. Circular snapshot arenas also need `rollback.min-y` and `rollback.max-y`.
+- Test results and known limits are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+### Licence
+
+From this version, new CaptureZones development is licensed under LSAL 1.0. Code released before commit 3d20df6 keeps its MIT permissions. Running the plugin on any server, including monetised servers, stays free. See [LICENSE](LICENSE) for distribution and contribution terms.
 
 ## Version 1.2.0 - [2026-09-22]
 
