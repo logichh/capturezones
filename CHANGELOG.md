@@ -1,3 +1,7 @@
+## 1.3.0 (unreleased)
+
+CaptureZones adopts LSAL 1.0 after 3d20df6. Existing MIT permissions remain intact. Server use, including monetised servers, remains free. See LICENSE for distribution and contribution terms.
+
 # CaptureZones - Change Log
 
 ## Version 1.2.0 - [2026-09-22]
